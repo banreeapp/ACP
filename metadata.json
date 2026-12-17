@@ -1,0 +1,6 @@
+{
+  "name": "Donphut Hospital ACP Documentation",
+  "description": "Advance Care Planning (ACP) Documentation system for Donphut Hospital and sub-district health promoting hospitals (รพ.สต.) in Amphoe Donphut, Saraburi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,353 @@
+{
+  "entities": {
+    "AcpRecord": {
+      "title": "AcpRecord",
+      "description": "Advance Care Planning (ACP) documentation record for Donphut Hospital and network PCUs (รพ.สต.)",
+      "type": "object",
+      "properties": {
+        "formType": {
+          "type": "string",
+          "enum": ["patient", "surrogate"],
+          "description": "Form variant: patient (สำหรับผู้ป่วย) or surrogate (สำหรับผู้ตัดสินใจแทนผู้ป่วย)"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "revised", "archived"],
+          "description": "Document status"
+        },
+        "facilityId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Service facility identifier"
+        },
+        "facilityName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150,
+          "description": "Service facility name (สถานที่ให้คำแนะนำ)"
+        },
+        "patientFirstName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Patient first name"
+        },
+        "patientLastName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Patient last name"
+        },
+        "patientAge": {
+          "type": "integer",
+          "description": "Patient age in years (0-150)"
+        },
+        "nationalId": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Thai National ID (13 digits)"
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Contact address"
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Patient or contact phone number"
+        },
+        "diagnosis": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Disease or medical condition (โรคหรือภาวะเจ็บป่วย)"
+        },
+        "attendingPhysician": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Attending physician name (แพทย์เจ้าของไข้)"
+        },
+        "healthCoverage": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Health insurance coverage (สิทธิการรักษา)"
+        },
+        "counselingDate": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Date of ACP counseling (YYYY-MM-DD)"
+        },
+        "participants": {
+          "type": "object",
+          "description": "Discussion participants map"
+        },
+        "capacityCriteria": {
+          "type": "object",
+          "description": "Decision-Making Capacity assessment criteria (4 items)"
+        },
+        "surrogateName": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Proxy/Surrogate decision maker full name"
+        },
+        "surrogateRelation": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Relationship to patient"
+        },
+        "surrogatePhone": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Surrogate phone number"
+        },
+        "preferences": {
+          "type": "object",
+          "description": "Life-sustaining treatment preferences (items 1-6)"
+        },
+        "preferredPlace": {
+          "type": "string",
+          "enum": ["home", "hospital", "other", ""],
+          "description": "Preferred place of end-of-life care"
+        },
+        "preferredPlaceOther": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Custom preferred place description"
+        },
+        "spiritualNeeds": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Spiritual and cultural care wishes"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Additional clinical notes"
+        },
+        "primarySignerSignature": {
+          "type": "string",
+          "maxLength": 120000,
+          "description": "Base64 PNG/SVG data URL of patient or surrogate signature"
+        },
+        "primarySignerPrintedName": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Printed name of primary signer"
+        },
+        "witnessSignature": {
+          "type": "string",
+          "maxLength": 120000,
+          "description": "Base64 PNG/SVG data URL of witness signature"
+        },
+        "witnessName": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Witness full name"
+        },
+        "witnessRelation": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Witness relationship to patient"
+        },
+        "clinicianName": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Healthcare clinician who facilitated ACP"
+        },
+        "clinicianProfession": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Clinician profession (วิชาชีพ)"
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Creator Firebase Auth UID"
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Creator display name"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "formType",
+        "status",
+        "facilityId",
+        "facilityName",
+        "patientFirstName",
+        "patientLastName",
+        "patientAge",
+        "nationalId",
+        "address",
+        "phone",
+        "diagnosis",
+        "attendingPhysician",
+        "healthCoverage",
+        "counselingDate",
+        "participants",
+        "capacityCriteria",
+        "surrogateName",
+        "surrogateRelation",
+        "surrogatePhone",
+        "preferences",
+        "preferredPlace",
+        "preferredPlaceOther",
+        "spiritualNeeds",
+        "notes",
+        "primarySignerSignature",
+        "primarySignerPrintedName",
+        "witnessSignature",
+        "witnessName",
+        "witnessRelation",
+        "clinicianName",
+        "clinicianProfession",
+        "createdByUid",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Facility": {
+      "title": "Facility",
+      "description": "Healthcare facility in Donphut Hospital network (Hospital / รพ.สต.)",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150,
+          "description": "Facility Thai name"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["hospital", "pcu", "other"],
+          "description": "Facility category"
+        },
+        "subdistrict": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Subdistrict (ตำบล)"
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Facility contact phone"
+        },
+        "isDefault": {
+          "type": "boolean",
+          "description": "Whether built-in default Donphut network facility"
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Creator Firebase UID"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        }
+      },
+      "required": ["name", "type", "subdistrict", "phone", "isDefault", "createdByUid", "createdAt"]
+    },
+    "StaffProfile": {
+      "title": "StaffProfile",
+      "description": "Healthcare staff member profile and network access status",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Verified Google email"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Staff full name"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "staff"],
+          "description": "Access role"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["approved", "pending", "revoked"],
+          "description": "Network approval status"
+        },
+        "facilityId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Affiliated facility ID"
+        },
+        "facilityName": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Affiliated facility name"
+        },
+        "profession": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Medical profession (แพทย์, พยาบาล, นักวิชาการสาธารณสุข, etc.)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "status",
+        "facilityId",
+        "facilityName",
+        "profession",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/acp_records/{recordId}": {
+      "schema": { "$ref": "#/entities/AcpRecord" },
+      "description": "Patient Advance Care Planning (ACP) records across Donphut Hospital and network PCUs"
+    },
+    "/facilities/{facilityId}": {
+      "schema": { "$ref": "#/entities/Facility" },
+      "description": "Donphut Hospital and sub-district health promoting hospitals (รพ.สต.) directory"
+    },
+    "/staff_profiles/{uid}": {
+      "schema": { "$ref": "#/entities/StaffProfile" },
+      "description": "Healthcare staff profiles and approval permissions"
+    }
+  }
+}

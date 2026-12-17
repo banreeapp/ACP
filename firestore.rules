@@ -1,0 +1,298 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn() && request.auth.token.email == 'banreeapp@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/staff_profiles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/staff_profiles/$(request.auth.uid)).data.role == 'admin' &&
+        get(/databases/$(database)/documents/staff_profiles/$(request.auth.uid)).data.status == 'approved'
+      );
+    }
+
+    function isApprovedStaff() {
+      return isBootstrapAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/staff_profiles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/staff_profiles/$(request.auth.uid)).data.status == 'approved'
+      );
+    }
+
+    function isValidPreferenceChoice(val) {
+      return val is string && val in ['decline', 'accept', 'undecided'];
+    }
+
+    function isValidParticipants(p) {
+      return p is map &&
+        p.keys().hasAll([
+          'patient', 'relativeCaregiver', 'relativeCaregiverName',
+          'physician', 'physicianName', 'nurse', 'nurseName'
+        ]) &&
+        p.keys().hasOnly([
+          'patient', 'relativeCaregiver', 'relativeCaregiverName',
+          'physician', 'physicianName', 'nurse', 'nurseName'
+        ]) &&
+        p.patient is bool &&
+        p.relativeCaregiver is bool &&
+        p.relativeCaregiverName is string && p.relativeCaregiverName.size() <= 150 &&
+        p.physician is bool &&
+        p.physicianName is string && p.physicianName.size() <= 150 &&
+        p.nurse is bool &&
+        p.nurseName is string && p.nurseName.size() <= 150;
+    }
+
+    function isValidCapacityCriteria(c) {
+      return c is map &&
+        c.keys().hasAll(['notUnderstand', 'cannotRemember', 'cannotChoose', 'cannotReason']) &&
+        c.keys().hasOnly(['notUnderstand', 'cannotRemember', 'cannotChoose', 'cannotReason']) &&
+        c.notUnderstand is bool &&
+        c.cannotRemember is bool &&
+        c.cannotChoose is bool &&
+        c.cannotReason is bool;
+    }
+
+    function isValidPreferences(pref) {
+      return pref is map &&
+        pref.keys().hasAll([
+          'cpr', 'intubation', 'referral', 'vasopressors', 'dyspneaMedication',
+          'otherText', 'tubeFeeding', 'tracheostomy', 'surgery', 'dialysis'
+        ]) &&
+        pref.keys().hasOnly([
+          'cpr', 'intubation', 'referral', 'vasopressors', 'dyspneaMedication',
+          'otherText', 'tubeFeeding', 'tracheostomy', 'surgery', 'dialysis'
+        ]) &&
+        isValidPreferenceChoice(pref.cpr) &&
+        isValidPreferenceChoice(pref.intubation) &&
+        isValidPreferenceChoice(pref.referral) &&
+        isValidPreferenceChoice(pref.vasopressors) &&
+        isValidPreferenceChoice(pref.dyspneaMedication) &&
+        pref.otherText is string && pref.otherText.size() <= 200 &&
+        isValidPreferenceChoice(pref.tubeFeeding) &&
+        isValidPreferenceChoice(pref.tracheostomy) &&
+        isValidPreferenceChoice(pref.surgery) &&
+        isValidPreferenceChoice(pref.dialysis);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAcpRecord(data) {
+      return data.keys().hasAll([
+          'formType', 'status', 'facilityId', 'facilityName',
+          'patientFirstName', 'patientLastName', 'patientAge', 'nationalId',
+          'address', 'phone', 'diagnosis', 'attendingPhysician',
+          'healthCoverage', 'counselingDate', 'participants', 'capacityCriteria',
+          'surrogateName', 'surrogateRelation', 'surrogatePhone', 'preferences',
+          'preferredPlace', 'preferredPlaceOther', 'spiritualNeeds', 'notes',
+          'primarySignerSignature', 'primarySignerPrintedName',
+          'witnessSignature', 'witnessName', 'witnessRelation',
+          'clinicianName', 'clinicianProfession',
+          'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'formType', 'status', 'facilityId', 'facilityName',
+          'patientFirstName', 'patientLastName', 'patientAge', 'nationalId',
+          'address', 'phone', 'diagnosis', 'attendingPhysician',
+          'healthCoverage', 'counselingDate', 'participants', 'capacityCriteria',
+          'surrogateName', 'surrogateRelation', 'surrogatePhone', 'preferences',
+          'preferredPlace', 'preferredPlaceOther', 'spiritualNeeds', 'notes',
+          'primarySignerSignature', 'primarySignerPrintedName',
+          'witnessSignature', 'witnessName', 'witnessRelation',
+          'clinicianName', 'clinicianProfession',
+          'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.formType is string && data.formType in ['patient', 'surrogate'] &&
+        data.status is string && data.status in ['active', 'revised', 'archived'] &&
+        isValidId(data.facilityId) &&
+        data.facilityName is string && data.facilityName.size() >= 1 && data.facilityName.size() <= 150 &&
+        data.patientFirstName is string && data.patientFirstName.size() >= 1 && data.patientFirstName.size() <= 100 &&
+        data.patientLastName is string && data.patientLastName.size() >= 1 && data.patientLastName.size() <= 100 &&
+        data.patientAge is int && data.patientAge >= 0 && data.patientAge <= 150 &&
+        data.nationalId is string && data.nationalId.size() <= 20 &&
+        data.address is string && data.address.size() <= 400 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.diagnosis is string && data.diagnosis.size() <= 400 &&
+        data.attendingPhysician is string && data.attendingPhysician.size() <= 150 &&
+        data.healthCoverage is string && data.healthCoverage.size() <= 100 &&
+        data.counselingDate is string && data.counselingDate.size() <= 20 &&
+        isValidParticipants(data.participants) &&
+        isValidCapacityCriteria(data.capacityCriteria) &&
+        data.surrogateName is string && data.surrogateName.size() <= 150 &&
+        data.surrogateRelation is string && data.surrogateRelation.size() <= 100 &&
+        data.surrogatePhone is string && data.surrogatePhone.size() <= 40 &&
+        isValidPreferences(data.preferences) &&
+        data.preferredPlace is string && data.preferredPlace in ['home', 'hospital', 'other', ''] &&
+        data.preferredPlaceOther is string && data.preferredPlaceOther.size() <= 150 &&
+        data.spiritualNeeds is string && data.spiritualNeeds.size() <= 500 &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        data.primarySignerSignature is string && data.primarySignerSignature.size() <= 120000 &&
+        data.primarySignerPrintedName is string && data.primarySignerPrintedName.size() <= 150 &&
+        data.witnessSignature is string && data.witnessSignature.size() <= 120000 &&
+        data.witnessName is string && data.witnessName.size() <= 150 &&
+        data.witnessRelation is string && data.witnessRelation.size() <= 100 &&
+        data.clinicianName is string && data.clinicianName.size() <= 150 &&
+        data.clinicianProfession is string && data.clinicianProfession.size() <= 100 &&
+        isValidId(data.createdByUid) &&
+        data.createdByName is string && data.createdByName.size() <= 150 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFacility(data) {
+      return data.keys().hasAll(['name', 'type', 'subdistrict', 'phone', 'isDefault', 'createdByUid', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'type', 'subdistrict', 'phone', 'isDefault', 'createdByUid', 'createdAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 150 &&
+        data.type is string && data.type in ['hospital', 'pcu', 'other'] &&
+        data.subdistrict is string && data.subdistrict.size() <= 100 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.isDefault is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStaffProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'status',
+          'facilityId', 'facilityName', 'profession', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'status',
+          'facilityId', 'facilityName', 'profession', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 150 &&
+        data.role is string && data.role in ['admin', 'staff'] &&
+        data.status is string && data.status in ['approved', 'pending', 'revoked'] &&
+        isValidId(data.facilityId) &&
+        data.facilityName is string && data.facilityName.size() >= 1 && data.facilityName.size() <= 150 &&
+        data.profession is string && data.profession.size() <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. ACP Patient Records
+    match /acp_records/{recordId} {
+      allow get: if isValidId(recordId) && isApprovedStaff();
+      allow list: if isApprovedStaff() && resource.data.status in ['active', 'revised', 'archived'];
+
+      allow create: if isValidId(recordId) &&
+        isApprovedStaff() &&
+        isValidAcpRecord(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(recordId) &&
+        isApprovedStaff() &&
+        isValidAcpRecord(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().status != 'archived' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'formType', 'status', 'facilityId', 'facilityName',
+              'patientFirstName', 'patientLastName', 'patientAge', 'nationalId',
+              'address', 'phone', 'diagnosis', 'attendingPhysician',
+              'healthCoverage', 'counselingDate', 'participants', 'capacityCriteria',
+              'surrogateName', 'surrogateRelation', 'surrogatePhone', 'preferences',
+              'preferredPlace', 'preferredPlaceOther', 'spiritualNeeds', 'notes',
+              'primarySignerSignature', 'primarySignerPrintedName',
+              'witnessSignature', 'witnessName', 'witnessRelation',
+              'clinicianName', 'clinicianProfession', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(recordId) &&
+        (isAdmin() || (isApprovedStaff() && existing().createdByUid == request.auth.uid));
+    }
+
+    // 2. Network Healthcare Facilities (Donphut Hospital & รพ.สต.)
+    match /facilities/{facilityId} {
+      allow get: if isValidId(facilityId) && isApprovedStaff();
+      allow list: if isApprovedStaff() && resource.data.type in ['hospital', 'pcu', 'other'];
+
+      allow create: if isValidId(facilityId) &&
+        isApprovedStaff() &&
+        isValidFacility(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if isValidId(facilityId) &&
+        isAdmin() &&
+        isValidFacility(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'subdistrict', 'phone']);
+
+      allow delete: if isValidId(facilityId) && isAdmin() && existing().isDefault == false;
+    }
+
+    // 3. Staff Profiles & Access Approvals
+    match /staff_profiles/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (uid == request.auth.uid || isAdmin());
+      allow list: if isAdmin() && resource.data.role in ['admin', 'staff'];
+
+      allow create: if isValidId(uid) &&
+        isSignedIn() &&
+        uid == request.auth.uid &&
+        isValidStaffProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (isBootstrapAdmin() && incoming().role == 'admin' && incoming().status == 'approved') ||
+          (incoming().role == 'staff' && incoming().status == 'pending')
+        );
+
+      allow update: if isValidId(uid) &&
+        isSignedIn() &&
+        isValidStaffProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'role', 'status', 'facilityId', 'facilityName', 'profession', 'updatedAt'
+          ])) ||
+          (uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'facilityId', 'facilityName', 'profession', 'updatedAt'
+          ]))
+        );
+
+      allow delete: if isValidId(uid) && isAdmin() && uid != request.auth.uid;
+    }
+  }
+}
