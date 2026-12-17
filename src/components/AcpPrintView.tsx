@@ -134,6 +134,7 @@ export function AcpPrintView({ record, onClose, onEdit }: AcpPrintViewProps) {
             <span>เบอร์โทรศัพท์</span>
             <span className="border-b border-dotted border-slate-700 min-w-[115px] px-1 font-mono-tabular">
               {record.phone || ' '}
+              {record.secondaryContactPhone ? ` (สำรอง: ${record.secondaryContactPhone})` : ''}
             </span>
           </div>
 

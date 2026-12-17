@@ -1,9 +1,13 @@
+import { useState } from 'react';
 import {
   AlertCircle,
+  Calendar,
+  CalendarClock,
   CheckCircle2,
   ClipboardCheck,
   Download,
   FilePlus2,
+  History,
   Home,
   Pencil,
   Printer,
@@ -25,19 +29,27 @@ import {
 } from 'recharts';
 import type { AcpRecord, Facility, RecordStatus } from '../types/acp';
 import {
+  exportExecutiveSummaryExcel,
   exportRecordsToCsv,
   exportRecordsToExcel,
+  formatFiscalYearRange,
   formatPreferredPlace,
   formatThaiDate,
+  getAvailableFiscalYears,
   getRecordCompleteness,
+  getThaiFiscalYear,
 } from '../utils/formatters';
 
 interface DashboardOverviewProps {
   records: AcpRecord[];
   facilities: Facility[];
   loading: boolean;
+  selectedFiscalYear: string;
+  onFiscalYearChange: (fiscalYear: string) => void;
   onNewForm: (formType: 'patient' | 'surrogate') => void;
+  onViewDetail: (record: AcpRecord) => void;
   onOpenPrint: (record: AcpRecord) => void;
+  onOpenExecutiveReport: () => void;
   onEditRecord: (record: AcpRecord) => void;
   onFilterByFacility: (facilityId: string) => void;
   onFilterByStatus: (status: 'all' | RecordStatus) => void;
@@ -50,8 +62,12 @@ export function DashboardOverview({
   records,
   facilities,
   loading,
+  selectedFiscalYear,
+  onFiscalYearChange,
   onNewForm,
+  onViewDetail,
   onOpenPrint,
+  onOpenExecutiveReport,
   onEditRecord,
   onFilterByFacility,
   onFilterByStatus,
@@ -59,6 +75,8 @@ export function DashboardOverview({
   onSeedSampleData,
   seeding,
 }: DashboardOverviewProps) {
+  const [showAllAnnualDue, setShowAllAnnualDue] = useState(false);
+
   if (loading) {
     return (
       <div className="space-y-6">
@@ -73,9 +91,7 @@ export function DashboardOverview({
     );
   }
 
-  const totalCount = records.length;
-
-  if (totalCount === 0) {
+  if (records.length === 0) {
     return (
       <div className="bg-white border border-slate-200 rounded-xl p-10 text-center max-w-2xl mx-auto mt-6 space-y-5">
         <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center mx-auto">
@@ -120,23 +136,47 @@ export function DashboardOverview({
     );
   }
 
+  const fiscalYears = getAvailableFiscalYears(records);
+  const fyCounts = new Map<string, number>();
+  records.forEach((r) => {
+    const fy = getThaiFiscalYear(r.counselingDate);
+    if (fy !== null) {
+      const key = String(fy);
+      fyCounts.set(key, (fyCounts.get(key) ?? 0) + 1);
+    }
+  });
+
+  const scopedRecords =
+    selectedFiscalYear === 'all'
+      ? records
+      : records.filter(
+          (r) => String(getThaiFiscalYear(r.counselingDate) ?? '') === selectedFiscalYear
+        );
+
+  const totalCount = scopedRecords.length;
+  const safeDenom = Math.max(1, totalCount);
+  const reportPrefix =
+    selectedFiscalYear === 'all'
+      ? 'donphut-acp-report'
+      : `donphut-acp-report-fy${selectedFiscalYear}`;
+
   // Form type counts
-  const patientFormCount = records.filter((r) => r.formType === 'patient').length;
-  const surrogateFormCount = records.filter((r) => r.formType === 'surrogate').length;
+  const patientFormCount = scopedRecords.filter((r) => r.formType === 'patient').length;
+  const surrogateFormCount = scopedRecords.filter((r) => r.formType === 'surrogate').length;
 
   // Document lifecycle status counts
-  const activeStatusCount = records.filter((r) => r.status === 'active').length;
-  const revisedStatusCount = records.filter((r) => r.status === 'revised').length;
-  const archivedStatusCount = records.filter((r) => r.status === 'archived').length;
+  const activeStatusCount = scopedRecords.filter((r) => r.status === 'active').length;
+  const revisedStatusCount = scopedRecords.filter((r) => r.status === 'revised').length;
+  const archivedStatusCount = scopedRecords.filter((r) => r.status === 'archived').length;
 
   // Clinical documentation completeness audit
-  const evaluated = records.map((r) => ({
+  const evaluated = scopedRecords.map((r) => ({
     record: r,
     completeness: getRecordCompleteness(r),
   }));
   const completeCount = evaluated.filter((e) => e.completeness.isComplete).length;
   const incompleteList = evaluated.filter((e) => !e.completeness.isComplete);
-  const completeRate = Math.round((completeCount / totalCount) * 100);
+  const completeRate = totalCount === 0 ? 0 : Math.round((completeCount / safeDenom) * 100);
 
   const corePrefsCount = evaluated.filter((e) => e.completeness.hasCorePreferences).length;
   const preferredPlaceSetCount = evaluated.filter((e) => e.completeness.hasPreferredPlace).length;
@@ -145,10 +185,10 @@ export function DashboardOverview({
   const surrogateDesignatedCount = evaluated.filter((e) => e.completeness.hasSurrogateName).length;
 
   // Preferred place & life-sustaining treatment decisions
-  const homePlaceCount = records.filter((r) => r.preferredPlace === 'home').length;
-  const hospitalPlaceCount = records.filter((r) => r.preferredPlace === 'hospital').length;
-  const declineCprCount = records.filter((r) => r.preferences.cpr === 'decline').length;
-  const declineIntubationCount = records.filter(
+  const homePlaceCount = scopedRecords.filter((r) => r.preferredPlace === 'home').length;
+  const hospitalPlaceCount = scopedRecords.filter((r) => r.preferredPlace === 'hospital').length;
+  const declineCprCount = scopedRecords.filter((r) => r.preferences.cpr === 'decline').length;
+  const declineIntubationCount = scopedRecords.filter(
     (r) => r.preferences.intubation === 'decline'
   ).length;
 
@@ -232,100 +272,226 @@ export function DashboardOverview({
     complete: f.complete,
   }));
 
+  // Annual Re-counseling Queue (> 1 year since counselingDate, excluding archived)
+  const nowDate = new Date();
+  const oneYearAgo = new Date(nowDate);
+  oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+  const oneYearCutoffIso = oneYearAgo.toISOString().slice(0, 10);
+
+  const elevenMonthsAgo = new Date(nowDate);
+  elevenMonthsAgo.setMonth(elevenMonthsAgo.getMonth() - 11);
+  const elevenMonthCutoffIso = elevenMonthsAgo.toISOString().slice(0, 10);
+
+  const formatElapsedSince = (isoDate: string): string => {
+    const start = new Date(`${isoDate}T00:00:00`);
+    const diffMs = nowDate.getTime() - start.getTime();
+    const totalDays = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
+    const years = Math.floor(totalDays / 365);
+    const months = Math.floor((totalDays % 365) / 30);
+    if (years >= 1 && months > 0) return `${years} ปี ${months} เดือน`;
+    if (years >= 1) return `${years} ปี`;
+    return `${totalDays} วัน`;
+  };
+
+  const annualReviewDueRecords = records
+    .filter(
+      (r) =>
+        r.status !== 'archived' &&
+        Boolean(r.counselingDate) &&
+        r.counselingDate <= oneYearCutoffIso
+    )
+    .sort((a, b) => a.counselingDate.localeCompare(b.counselingDate));
+
+  const approachingAnnualCount = records.filter(
+    (r) =>
+      r.status !== 'archived' &&
+      Boolean(r.counselingDate) &&
+      r.counselingDate > oneYearCutoffIso &&
+      r.counselingDate <= elevenMonthCutoffIso
+  ).length;
+
+  const visibleAnnualDueRecords = showAllAnnualDue
+    ? annualReviewDueRecords
+    : annualReviewDueRecords.slice(0, 6);
+
   return (
     <div className="space-y-6">
-      {/* 1. Key Summary KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
-        <div className="p-5">
-          <p className="text-xs font-medium text-slate-500">ผู้ป่วยที่มีเอกสาร ACP ทั้งหมด</p>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900 font-mono-tabular">
-              {totalCount}
-            </span>
-            <span className="text-xs text-slate-500">ราย</span>
-          </div>
-          <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
-            รพ.ดอนพุด {hospitalTotal} ราย · รพ.สต. เครือข่าย {pcuTotal} ราย ({activeFacilityCount} แห่ง)
-          </p>
+      {/* Fiscal Year Filter Bar */}
+      <div className="bg-white border border-slate-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <label
+            htmlFor="dashboard-fy-select"
+            className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700"
+          >
+            <Calendar className="w-4 h-4 text-teal-700" />
+            ปีงบประมาณ
+          </label>
+          <select
+            id="dashboard-fy-select"
+            value={selectedFiscalYear}
+            onChange={(e) => onFiscalYearChange(e.target.value)}
+            className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-600"
+          >
+            <option value="all">ทุกปีงบประมาณ ({records.length} ราย)</option>
+            {fiscalYears.map((fy) => {
+              const fyStr = String(fy);
+              const count = fyCounts.get(fyStr) ?? 0;
+              return (
+                <option key={fy} value={fyStr}>
+                  ปีงบประมาณ {fy} ({formatFiscalYearRange(fy)}) · {count} ราย
+                </option>
+              );
+            })}
+          </select>
+          {selectedFiscalYear !== 'all' && (
+            <button
+              type="button"
+              onClick={() => onFiscalYearChange('all')}
+              className="text-xs font-medium text-teal-700 hover:underline whitespace-nowrap"
+            >
+              ดูทั้งหมด
+            </button>
+          )}
         </div>
 
-        <div className="p-5">
-          <p className="text-xs font-medium text-slate-500">ฉบับสำหรับผู้ป่วย (Living Will)</p>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-[#4d7c0f] font-mono-tabular">
-              {patientFormCount}
-            </span>
-            <span className="text-xs text-slate-500 tabular-nums">
-              ({Math.round((patientFormCount / totalCount) * 100)}%)
-            </span>
-          </div>
-          <p className="mt-1.5 text-xs text-slate-500">ผู้ป่วยแสดงเจตนาด้วยตนเอง</p>
-        </div>
-
-        <div className="p-5">
-          <p className="text-xs font-medium text-slate-500">ฉบับสำหรับผู้ตัดสินใจแทนผู้ป่วย</p>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-sky-700 font-mono-tabular">
-              {surrogateFormCount}
-            </span>
-            <span className="text-xs text-slate-500 tabular-nums">
-              ({Math.round((surrogateFormCount / totalCount) * 100)}%)
-            </span>
-          </div>
-          <p className="mt-1.5 text-xs text-slate-500">ผ่านเกณฑ์ประเมิน 4 ข้อโดยแพทย์</p>
-        </div>
-
-        <div className="p-5">
-          <p className="text-xs font-medium text-slate-500">ความสมบูรณ์ของเอกสารทั้งหมด</p>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-teal-700 font-mono-tabular">
-              {completeRate}%
-            </span>
-            <span className="text-xs text-slate-500 tabular-nums">
-              ({completeCount}/{totalCount} ราย)
-            </span>
-          </div>
-          <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
-            {incompleteList.length > 0
-              ? `รอเติมข้อมูล/ลายเซ็น ${incompleteList.length} ราย`
-              : 'เอกสารครบถ้วนสมบูรณ์ทุกราย'}
-          </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs text-slate-500 font-mono-tabular">
+            {selectedFiscalYear === 'all'
+              ? `แสดงข้อมูลสะสมทั้งหมด ${records.length} ระเบียน`
+              : `ช่วงเวลา ${formatFiscalYearRange(Number(selectedFiscalYear))} · ${totalCount} ระเบียน`}
+          </span>
+          <button
+            type="button"
+            onClick={onOpenExecutiveReport}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            title="พิมพ์หรือส่งออกรายงานสรุปภาพรวมกระทรวงสาธารณสุข (A4 แนวนอน)"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            รายงานภาพรวม สธ. (A4 แนวนอน)
+          </button>
         </div>
       </div>
 
-      {/* 2. Completion Status Overview & Documentation Audit */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-          <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0 mt-0.5">
-              <ClipboardCheck className="w-5 h-5" />
+      {totalCount === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
+          <p className="text-sm font-semibold text-slate-900">
+            ยังไม่มีข้อมูลบันทึก ACP ในปีงบประมาณ {selectedFiscalYear}
+          </p>
+          <p className="text-xs text-slate-500">
+            ช่วงเวลา {formatFiscalYearRange(Number(selectedFiscalYear))} ยังไม่มีรายการที่บันทึกไว้
+          </p>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => onFiscalYearChange('all')}
+              className="px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
+            >
+              แสดงทุกปีงบประมาณ
+            </button>
+            <button
+              type="button"
+              onClick={() => onNewForm('patient')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg"
+            >
+              <FilePlus2 className="w-3.5 h-3.5" />
+              บันทึก ACP ใหม่
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* 1. Key Summary KPI Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+            <div className="p-5">
+              <p className="text-xs font-medium text-slate-500">ผู้ป่วยที่มีเอกสาร ACP ทั้งหมด</p>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-2xl font-bold text-slate-900 font-mono-tabular">
+                  {totalCount}
+                </span>
+                <span className="text-xs text-slate-500">ราย</span>
+              </div>
+              <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
+                รพ.ดอนพุด {hospitalTotal} ราย · รพ.สต. เครือข่าย {pcuTotal} ราย ({activeFacilityCount} แห่ง)
+              </p>
             </div>
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                ภาพรวมสถานะและความครบถ้วนของเอกสาร (Completion Status Overview)
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                ติดตามสถานะแผนการดูแลและตรวจสอบองค์ประกอบสำคัญก่อนพิมพ์ลงนามฉบับจริง
+
+            <div className="p-5">
+              <p className="text-xs font-medium text-slate-500">ฉบับสำหรับผู้ป่วย (Living Will)</p>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-2xl font-bold text-[#4d7c0f] font-mono-tabular">
+                  {patientFormCount}
+                </span>
+                <span className="text-xs text-slate-500 tabular-nums">
+                  ({Math.round((patientFormCount / safeDenom) * 100)}%)
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs text-slate-500">ผู้ป่วยแสดงเจตนาด้วยตนเอง</p>
+            </div>
+
+            <div className="p-5">
+              <p className="text-xs font-medium text-slate-500">ฉบับสำหรับผู้ตัดสินใจแทนผู้ป่วย</p>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-2xl font-bold text-sky-700 font-mono-tabular">
+                  {surrogateFormCount}
+                </span>
+                <span className="text-xs text-slate-500 tabular-nums">
+                  ({Math.round((surrogateFormCount / safeDenom) * 100)}%)
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs text-slate-500">ผ่านเกณฑ์ประเมิน 4 ข้อโดยแพทย์</p>
+            </div>
+
+            <div className="p-5">
+              <p className="text-xs font-medium text-slate-500">ความสมบูรณ์ของเอกสารทั้งหมด</p>
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-2xl font-bold text-teal-700 font-mono-tabular">
+                  {completeRate}%
+                </span>
+                <span className="text-xs text-slate-500 tabular-nums">
+                  ({completeCount}/{totalCount} ราย)
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
+                {incompleteList.length > 0
+                  ? `รอเติมข้อมูล/ลายเซ็น ${incompleteList.length} ราย`
+                  : 'เอกสารครบถ้วนสมบูรณ์ทุกราย'}
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => exportRecordsToCsv(records)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" />
-              ส่งออก CSV
-            </button>
-            <button
-              type="button"
-              onClick={() => exportRecordsToExcel(records)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" />
-              ส่งออก Excel
-            </button>
+
+          {/* 2. Completion Status Overview & Documentation Audit */}
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0 mt-0.5">
+                  <ClipboardCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">
+                    ภาพรวมสถานะและความครบถ้วนของเอกสาร (Completion Status Overview)
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    ติดตามสถานะแผนการดูแลและตรวจสอบองค์ประกอบสำคัญก่อนพิมพ์ลงนามฉบับจริง
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => exportRecordsToCsv(scopedRecords, reportPrefix)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  ส่งออก CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exportRecordsToExcel(scopedRecords, reportPrefix)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  ส่งออก Excel
+                </button>
             <button
               type="button"
               onClick={onViewRegistry}
@@ -541,9 +707,30 @@ export function DashboardOverview({
                 แสดงสัดส่วนเอกสารสำหรับผู้ป่วยและผู้ตัดสินใจแทน คลิกที่แท่งกราฟหรือชื่อหน่วยบริการเพื่อดูรายชื่อ
               </p>
             </div>
-            <span className="text-xs text-slate-500 font-mono-tabular">
-              {facilityStats.length} หน่วยบริการ
-            </span>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <span className="text-xs text-slate-500 font-mono-tabular">
+                {facilityStats.length} หน่วยบริการ
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  exportExecutiveSummaryExcel(
+                    scopedRecords,
+                    facilities,
+                    selectedFiscalYear === 'all'
+                      ? 'ข้อมูลสะสมทั้งหมด'
+                      : `ปีงบประมาณ พ.ศ. ${selectedFiscalYear} (${formatFiscalYearRange(Number(selectedFiscalYear))})`,
+                    selectedFiscalYear === 'all'
+                      ? 'donphut-moph-executive-summary'
+                      : `donphut-moph-executive-fy${selectedFiscalYear}`
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                สรุปราย รพ.สต. (Excel)
+              </button>
+            </div>
           </div>
 
           {/* Stacked Bar Chart across Amphoe Donphut Facilities */}
@@ -718,8 +905,154 @@ export function DashboardOverview({
           </div>
         </div>
       </div>
+        </>
+      )}
 
-      {/* 4. Recent Records */}
+      {/* 4. Annual Re-counseling (> 1 Year) Widget */}
+      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
+              <CalendarClock className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-base font-semibold text-slate-900">
+                ผู้ป่วยที่บันทึก ACP เกิน 1 ปี (นัดทบทวนแผนประจำปี / Re-counseling)
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                ครบกำหนดทบทวนรอบ 1 ปี {annualReviewDueRecords.length} ราย
+                {approachingAnnualCount > 0
+                  ? ` · ใกล้ครบกำหนดใน 1 เดือน ${approachingAnnualCount} ราย`
+                  : ''}
+                {selectedFiscalYear !== 'all' ? ' · ตรวจจากทะเบียนทั้งหมดในเครือข่าย' : ''}
+              </p>
+            </div>
+          </div>
+
+          {annualReviewDueRecords.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  exportRecordsToExcel(annualReviewDueRecords, 'donphut-acp-annual-review')
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                ส่งออกรายชื่อนัดทบทวน (Excel)
+              </button>
+              {annualReviewDueRecords.length > 6 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllAnnualDue((prev) => !prev)}
+                  className="text-xs font-medium text-teal-700 hover:underline whitespace-nowrap"
+                >
+                  {showAllAnnualDue
+                    ? 'ย่อรายการ'
+                    : `ดูทั้งหมด (${annualReviewDueRecords.length} ราย)`}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {annualReviewDueRecords.length === 0 ? (
+          <div className="px-6 py-8 text-center space-y-1">
+            <div className="text-sm font-medium text-slate-800">
+              ยังไม่มีผู้ป่วยที่บันทึก ACP เกิน 1 ปี
+            </div>
+            <p className="text-xs text-slate-500">
+              เอกสารผู้ป่วยที่ยังไม่ถูกเก็บถาวรทั้งหมดยังคงอยู่ในรอบระยะเวลา 1 ปีล่าสุด
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-200">
+            {visibleAnnualDueRecords.map((r) => {
+              const contactPhone = r.phone || r.surrogatePhone;
+              return (
+                <div
+                  key={r.id}
+                  className="px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50 transition-colors"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-slate-900">
+                        {r.patientFirstName} {r.patientLastName}
+                      </span>
+                      <span className="text-xs text-slate-500 font-mono-tabular">
+                        อายุ {r.patientAge} ปี
+                      </span>
+                      <span aria-hidden="true" className="text-slate-300">
+                        ·
+                      </span>
+                      <span className="text-xs font-semibold text-amber-800 font-mono-tabular">
+                        ผ่านมาแล้ว {formatElapsedSince(r.counselingDate)}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-500 flex flex-wrap items-center gap-2">
+                      <span>{r.facilityName}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono-tabular">
+                        บันทึกเมื่อ {formatThaiDate(r.counselingDate)}
+                      </span>
+                      {contactPhone && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono-tabular">โทร {contactPhone}</span>
+                        </>
+                      )}
+                      {r.secondaryContactPhone && r.secondaryContactPhone !== contactPhone && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono-tabular">
+                            สำรอง {r.secondaryContactPhone}
+                          </span>
+                        </>
+                      )}
+                      {r.diagnosis && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate max-w-xs">{r.diagnosis}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                    <button
+                      type="button"
+                      onClick={() => onViewDetail(r)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-white rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      ประวัติ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onEditRecord(r)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      ทบทวนแผน (Re-counsel)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPrint(r)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-white rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      พิมพ์ A4
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 5. Recent Records */}
+      {totalCount > 0 && (
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
           <h3 className="text-base font-semibold text-slate-900">
@@ -734,7 +1067,7 @@ export function DashboardOverview({
           </button>
         </div>
         <div className="divide-y divide-slate-200">
-          {records.slice(0, 5).map((r) => {
+          {scopedRecords.slice(0, 5).map((r) => {
             const comp = getRecordCompleteness(r);
             return (
               <div
@@ -797,6 +1130,14 @@ export function DashboardOverview({
                 <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
                   <button
                     type="button"
+                    onClick={() => onViewDetail(r)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-white rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    ประวัติ
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => onEditRecord(r)}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-white rounded-lg transition-colors whitespace-nowrap"
                   >
@@ -817,6 +1158,7 @@ export function DashboardOverview({
           })}
         </div>
       </div>
+      )}
     </div>
   );
 }

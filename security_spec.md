@@ -5,7 +5,8 @@
 2. **PII Isolation (`staff_profiles`)**: Staff emails and profiles can only be read (`get`) by the profile owner (`uid == request.auth.uid`) or an `admin`. Only `admin` can `list` `staff_profiles` or change `role`/`status`.
 3. **Privilege Escalation Prevention**: New `staff_profiles` documents created by non-admin users must strictly have `role == 'staff'` and `status == 'pending'`.
 4. **Immutable Ownership & Timestamps**: `createdByUid` and `createdAt` are immutable after document creation. `createdAt == request.time` on create; `updatedAt == request.time` on update.
-5. **Bounded Payload & Path IDs**: All document IDs (`recordId`, `facilityId`, `uid`) must match `^[a-zA-Z0-9_-]+$` and `size() <= 128`. Every string field has strict `.size()` caps to prevent Denial-of-Wallet storage exhaustion.
+5. **Bounded Payload & Path IDs**: All document IDs (`recordId`, `facilityId`, `uid`, `logId`) must match `^[a-zA-Z0-9_-]+$` and `size() <= 128`. Every string field has strict `.size()` caps to prevent Denial-of-Wallet storage exhaustion.
+6. **Immutable Append-Only Audit Trail (`/acp_records/{recordId}/audit_logs/{logId}`)**: Only approved staff may create or read audit logs for existing parent `acp_records`. `actorUid == request.auth.uid`, `createdAt == request.time`, and `update`/`delete` are strictly denied (`if false`).
 
 ## Dirty Dozen Adversarial Payloads
 1. Unauthenticated read/write to `/acp_records/{id}` -> PERMISSION_DENIED.
@@ -20,3 +21,6 @@
 10. Modifying `createdByUid` or `createdAt` on `acp_records` update -> PERMISSION_DENIED.
 11. Non-admin reading another user's `staff_profiles/{otherUid}` -> PERMISSION_DENIED.
 12. Non-admin deleting an `acp_records` document (only admin or original creator may archive/delete) -> PERMISSION_DENIED.
+13. Updating or deleting an `/acp_records/{recordId}/audit_logs/{logId}` entry -> PERMISSION_DENIED.
+14. Forging `actorUid != request.auth.uid` or creating an audit log under a non-existent `recordId` -> PERMISSION_DENIED.
+

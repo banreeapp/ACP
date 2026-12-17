@@ -7,6 +7,7 @@ export type PreferredPlace = 'home' | 'hospital' | 'other' | '';
 export type FacilityType = 'hospital' | 'pcu' | 'other';
 export type StaffRole = 'admin' | 'staff';
 export type StaffStatus = 'approved' | 'pending' | 'revoked';
+export type AuditAction = 'create' | 'update' | 'status_change' | 'restore';
 
 export interface DiscussionParticipants {
   patient: boolean;
@@ -38,6 +39,12 @@ export interface TreatmentPreferences {
   dialysis: PreferenceChoice;
 }
 
+export interface VitalSigns {
+  bloodPressure: string;
+  heartRate: string;
+  oxygenSaturation: string;
+}
+
 export interface AcpRecordData {
   formType: FormType;
   status: RecordStatus;
@@ -49,7 +56,9 @@ export interface AcpRecordData {
   nationalId: string;
   address: string;
   phone: string;
+  secondaryContactPhone?: string;
   diagnosis: string;
+  vitalSigns?: VitalSigns;
   attendingPhysician: string;
   healthCoverage: string;
   counselingDate: string;
@@ -107,6 +116,22 @@ export interface StaffProfile {
   updatedAt?: Timestamp;
 }
 
+export interface AuditLogData {
+  action: AuditAction;
+  actorUid: string;
+  actorName: string;
+  actorProfession: string;
+  actorFacility: string;
+  changedSections: string;
+  summary: string;
+  statusSnapshot: RecordStatus;
+  createdAt?: Timestamp;
+}
+
+export interface AuditLog extends AuditLogData {
+  id: string;
+}
+
 export const MAX_LENGTHS = {
   id: 128,
   facilityName: 150,
@@ -124,6 +149,10 @@ export const MAX_LENGTHS = {
   notes: 1000,
   signature: 120000,
   profession: 100,
+  vitalBp: 20,
+  vitalNumeric: 10,
+  auditSections: 400,
+  auditSummary: 500,
 } as const;
 
 export const VALID_ID_REGEX = /^[a-zA-Z0-9_-]+$/;

@@ -56,12 +56,21 @@
         "phone": {
           "type": "string",
           "maxLength": 40,
-          "description": "Patient or contact phone number"
+          "description": "Patient or primary contact phone number"
+        },
+        "secondaryContactPhone": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Secondary emergency contact phone number (เบอร์โทรศัพท์ผู้ติดต่อสำรองคนที่ 2)"
         },
         "diagnosis": {
           "type": "string",
           "maxLength": 400,
           "description": "Disease or medical condition (โรคหรือภาวะเจ็บป่วย)"
+        },
+        "vitalSigns": {
+          "type": "object",
+          "description": "Vital signs snapshot (bloodPressure, heartRate, oxygenSaturation)"
         },
         "attendingPhysician": {
           "type": "string",
@@ -334,12 +343,82 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable revision history entry for an ACP patient record",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": ["create", "update", "status_change", "restore"],
+          "description": "Type of edit action performed"
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the staff member who performed the edit"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150,
+          "description": "Display name of the editor"
+        },
+        "actorProfession": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Profession of the editor"
+        },
+        "actorFacility": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Affiliated healthcare facility of the editor"
+        },
+        "changedSections": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Comma-separated summary of modified sections"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Human-readable Thai description of the revision"
+        },
+        "statusSnapshot": {
+          "type": "string",
+          "enum": ["active", "revised", "archived"],
+          "description": "Document status after the action"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the revision"
+        }
+      },
+      "required": [
+        "action",
+        "actorUid",
+        "actorName",
+        "actorProfession",
+        "actorFacility",
+        "changedSections",
+        "summary",
+        "statusSnapshot",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
     "/acp_records/{recordId}": {
       "schema": { "$ref": "#/entities/AcpRecord" },
       "description": "Patient Advance Care Planning (ACP) records across Donphut Hospital and network PCUs"
+    },
+    "/acp_records/{recordId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only revision audit trail for each patient ACP record"
     },
     "/facilities/{facilityId}": {
       "schema": { "$ref": "#/entities/Facility" },

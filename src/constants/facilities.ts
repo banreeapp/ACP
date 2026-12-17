@@ -164,7 +164,13 @@ export function createEmptyAcpForm(
     nationalId: '',
     address: '',
     phone: '',
+    secondaryContactPhone: '',
     diagnosis: '',
+    vitalSigns: {
+      bloodPressure: '',
+      heartRate: '',
+      oxygenSaturation: '',
+    },
     attendingPhysician: '',
     healthCoverage: 'บัตรทอง (UC)',
     counselingDate: todayIso,

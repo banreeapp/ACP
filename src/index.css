@@ -4,14 +4,91 @@
   :root {
     --font-sans: 'Plus Jakarta Sans', 'Noto Sans Thai', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'JetBrains Mono', 'Noto Sans Thai', monospace;
+    --ui-font-size: 16px;
+  }
+
+  html {
+    font-size: var(--ui-font-size, 16px);
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #f8fafc;
-    color: #0f172a;
+    background-color: var(--color-slate-50, #f8fafc);
+    color: var(--color-slate-900, #0f172a);
     -webkit-font-smoothing: antialiased;
   }
+}
+
+/* UX/UI Accent Theme Palettes */
+:root[data-accent='blue'] {
+  --color-teal-50: #eff6ff;
+  --color-teal-100: #dbeafe;
+  --color-teal-200: #bfdbfe;
+  --color-teal-300: #93c5fd;
+  --color-teal-600: #2563eb;
+  --color-teal-700: #1d4ed8;
+  --color-teal-800: #1e40af;
+  --color-teal-900: #1e3a8a;
+}
+
+:root[data-accent='olive'] {
+  --color-teal-50: #f7fee7;
+  --color-teal-100: #ecfccb;
+  --color-teal-200: #d9f99d;
+  --color-teal-300: #bef264;
+  --color-teal-600: #65a30d;
+  --color-teal-700: #4d7c0f;
+  --color-teal-800: #3f6212;
+  --color-teal-900: #365314;
+}
+
+:root[data-accent='indigo'] {
+  --color-teal-50: #eef2ff;
+  --color-teal-100: #e0e7ff;
+  --color-teal-200: #c7d2fe;
+  --color-teal-300: #a5b4fc;
+  --color-teal-600: #4f46e5;
+  --color-teal-700: #4338ca;
+  --color-teal-800: #3730a3;
+  --color-teal-900: #312e81;
+}
+
+/* UX/UI Surface Comfort Modes */
+:root[data-surface='warm'] {
+  --color-white: #fcfbf8;
+  --color-slate-50: #f5f3ed;
+  --color-slate-100: #ebe7dd;
+  --color-slate-200: #ded9cc;
+}
+
+:root[data-surface='contrast'] {
+  --color-slate-50: #f1f5f9;
+  --color-slate-200: #cbd5e1;
+  --color-slate-300: #94a3b8;
+  --color-slate-500: #475569;
+  --color-slate-600: #334155;
+}
+
+/* UX/UI Compact Density Adjustments */
+:root[data-density='compact'] main {
+  padding-top: 1rem;
+  padding-bottom: 1rem;
+}
+
+:root[data-density='compact'] table th,
+:root[data-density='compact'] table td {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+/* UX/UI Reduced Motion */
+:root[data-reduced-motion='true'] *,
+:root[data-reduced-motion='true'] *::before,
+:root[data-reduced-motion='true'] *::after {
+  animation-duration: 0.01ms;
+  animation-iteration-count: 1;
+  transition-duration: 0.01ms;
+  scroll-behavior: auto;
 }
 
 .font-mono-tabular {
@@ -31,6 +108,7 @@
 
   html,
   body {
+    font-size: 16px !important;
     background: #ffffff !important;
     color: #000000 !important;
     margin: 0 !important;

@@ -2,6 +2,9 @@ import { useMemo, useState } from 'react';
 import {
   Download,
   FilePlus2,
+  FileText,
+  History,
+  Loader2,
   Pencil,
   Printer,
   Search,
@@ -16,8 +19,12 @@ import {
   formatPreferredPlace,
   formatStatusLabel,
   formatThaiDate,
+  getAvailableFiscalYears,
   getRecordCompleteness,
+  getThaiFiscalYear,
 } from '../utils/formatters';
+import { exportRegistrySummaryToPdf } from '../utils/registryPdfExport';
+import { RegistryPdfPrintView } from './RegistryPdfPrintView';
 
 interface PatientRegistryProps {
   records: AcpRecord[];
@@ -26,12 +33,17 @@ interface PatientRegistryProps {
   onFacilityFilterChange: (facilityId: string) => void;
   selectedStatusFilter: 'all' | RecordStatus;
   onStatusFilterChange: (status: 'all' | RecordStatus) => void;
+  selectedFiscalYear: string;
+  onFiscalYearChange: (fiscalYear: string) => void;
   onNewForm: (formType: FormType) => void;
+  onViewDetail: (record: AcpRecord) => void;
   onEdit: (record: AcpRecord) => void;
   onPrint: (record: AcpRecord) => void;
   onDelete: (record: AcpRecord) => Promise<void>;
   currentUid: string;
   isAdmin: boolean;
+  exporterName?: string;
+  onNotify?: (message: string) => void;
 }
 
 export function PatientRegistry({
@@ -41,17 +53,26 @@ export function PatientRegistry({
   onFacilityFilterChange,
   selectedStatusFilter,
   onStatusFilterChange,
+  selectedFiscalYear,
+  onFiscalYearChange,
   onNewForm,
+  onViewDetail,
   onEdit,
   onPrint,
   onDelete,
   currentUid,
   isAdmin,
+  exporterName = 'เจ้าหน้าที่เครือข่าย',
+  onNotify,
 }: PatientRegistryProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [formTypeFilter, setFormTypeFilter] = useState<'all' | FormType>('all');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [showPdfPreview, setShowPdfPreview] = useState(false);
+
+  const fiscalYears = useMemo(() => getAvailableFiscalYears(records), [records]);
 
   const filteredRecords = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -65,6 +86,12 @@ export function PatientRegistry({
       if (selectedStatusFilter !== 'all' && r.status !== selectedStatusFilter) {
         return false;
       }
+      if (
+        selectedFiscalYear !== 'all' &&
+        String(getThaiFiscalYear(r.counselingDate) ?? '') !== selectedFiscalYear
+      ) {
+        return false;
+      }
       if (!q) return true;
       const haystack = [
         r.patientFirstName,
@@ -75,12 +102,86 @@ export function PatientRegistry({
         r.facilityName,
         r.surrogateName,
         r.phone,
+        r.secondaryContactPhone || '',
       ]
         .join(' ')
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [records, selectedFacilityFilter, formTypeFilter, selectedStatusFilter, searchTerm]);
+  }, [
+    records,
+    selectedFacilityFilter,
+    formTypeFilter,
+    selectedStatusFilter,
+    selectedFiscalYear,
+    searchTerm,
+  ]);
+
+  const exportPrefix =
+    selectedFiscalYear === 'all'
+      ? 'donphut-acp-report'
+      : `donphut-acp-report-fy${selectedFiscalYear}`;
+
+  const pdfExportPrefix =
+    selectedFiscalYear === 'all'
+      ? 'donphut-acp-registry-summary'
+      : `donphut-acp-registry-fy${selectedFiscalYear}`;
+
+  const filterSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (selectedFacilityFilter === 'all') {
+      parts.push('หน่วยบริการ: ทั้งหมด');
+    } else {
+      const fac = facilities.find((f) => f.id === selectedFacilityFilter);
+      parts.push(`หน่วยบริการ: ${fac?.name || selectedFacilityFilter}`);
+    }
+    if (selectedStatusFilter !== 'all') {
+      parts.push(`สถานะ: ${formatStatusLabel(selectedStatusFilter)}`);
+    } else {
+      parts.push('สถานะ: ทั้งหมด');
+    }
+    if (selectedFiscalYear !== 'all') {
+      parts.push(`ปีงบประมาณ: พ.ศ. ${selectedFiscalYear}`);
+    } else {
+      parts.push('ปีงบประมาณ: ทั้งหมด');
+    }
+    if (formTypeFilter === 'patient') {
+      parts.push('แบบฟอร์ม: สำหรับผู้ป่วย');
+    } else if (formTypeFilter === 'surrogate') {
+      parts.push('แบบฟอร์ม: สำหรับผู้ตัดสินใจแทน');
+    }
+    if (searchTerm.trim()) {
+      parts.push(`คำค้น: "${searchTerm.trim()}"`);
+    }
+    return parts.join(' · ');
+  }, [
+    selectedFacilityFilter,
+    facilities,
+    selectedStatusFilter,
+    selectedFiscalYear,
+    formTypeFilter,
+    searchTerm,
+  ]);
+
+  const handleDirectPdfExport = async () => {
+    if (filteredRecords.length === 0 || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const filename = await exportRegistrySummaryToPdf(filteredRecords, {
+        filenamePrefix: pdfExportPrefix,
+        filterSummary,
+        exporterName,
+        includeVitalSigns: true,
+        includeContactInfo: true,
+        includeSignOff: true,
+      });
+      onNotify?.(`ส่งออกไฟล์ PDF "${filename}" (${filteredRecords.length} รายการ) แล้ว`);
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'ไม่สามารถส่งออกไฟล์ PDF ได้');
+    } finally {
+      setExportingPdf(false);
+    }
+  };
 
   const handleConfirmDelete = async (record: AcpRecord) => {
     setDeletingId(record.id);
@@ -133,11 +234,24 @@ export function PatientRegistry({
               <option value="archived">เก็บถาวร</option>
             </select>
 
+            <select
+              value={selectedFiscalYear}
+              onChange={(e) => onFiscalYearChange(e.target.value)}
+              className="px-3 py-2 text-xs font-medium border border-slate-300 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-600"
+            >
+              <option value="all">ทุกปีงบประมาณ</option>
+              {fiscalYears.map((fy) => (
+                <option key={fy} value={String(fy)}>
+                  ปีงบประมาณ {fy}
+                </option>
+              ))}
+            </select>
+
             <button
               type="button"
-              onClick={() => exportRecordsToCsv(filteredRecords)}
+              onClick={() => exportRecordsToCsv(filteredRecords, exportPrefix)}
               disabled={filteredRecords.length === 0}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
               title="ส่งออกไฟล์ CSV (UTF-8)"
             >
               <Download className="w-3.5 h-3.5" />
@@ -146,13 +260,39 @@ export function PatientRegistry({
 
             <button
               type="button"
-              onClick={() => exportRecordsToExcel(filteredRecords)}
+              onClick={() => exportRecordsToExcel(filteredRecords, exportPrefix)}
               disabled={filteredRecords.length === 0}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
               title="ส่งออกไฟล์ Excel (.xls) สำหรับรายงานโรงพยาบาล"
             >
               <Download className="w-3.5 h-3.5" />
               ส่งออก Excel (.xls)
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleDirectPdfExport()}
+              disabled={filteredRecords.length === 0 || exportingPdf}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              title="ส่งออกตารางรายชื่อผู้ป่วยที่กรองเป็นไฟล์ PDF (A4 แนวนอน)"
+            >
+              {exportingPdf ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FileText className="w-3.5 h-3.5" />
+              )}
+              {exportingPdf ? 'กำลังสร้าง PDF...' : 'ส่งออก PDF'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowPdfPreview(true)}
+              disabled={filteredRecords.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              title="ดูตัวอย่างและตั้งค่าพิมพ์รายชื่อสรุป A4 แนวนอน"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              พิมพ์รายชื่อ A4
             </button>
           </div>
         </div>
@@ -193,7 +333,11 @@ export function PatientRegistry({
               ไม่พบข้อมูลผู้ป่วยตามเงื่อนไขที่ค้นหา
             </p>
             <div className="flex items-center justify-center gap-2">
-              {(searchTerm || selectedFacilityFilter !== 'all' || formTypeFilter !== 'all' || selectedStatusFilter !== 'all') && (
+              {(searchTerm ||
+                selectedFacilityFilter !== 'all' ||
+                formTypeFilter !== 'all' ||
+                selectedStatusFilter !== 'all' ||
+                selectedFiscalYear !== 'all') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -201,6 +345,7 @@ export function PatientRegistry({
                     onFacilityFilterChange('all');
                     setFormTypeFilter('all');
                     onStatusFilterChange('all');
+                    onFiscalYearChange('all');
                   }}
                   className="px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
                 >
@@ -237,7 +382,14 @@ export function PatientRegistry({
                     <tr key={r.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3.5 px-4 align-top">
                         <div className="font-semibold text-slate-900">
-                          {r.patientFirstName} {r.patientLastName}
+                          <button
+                            type="button"
+                            onClick={() => onViewDetail(r)}
+                            className="text-left hover:text-teal-700 hover:underline transition-colors"
+                            title="ดูรายละเอียดผู้ป่วยและประวัติการแก้ไขเอกสาร"
+                          >
+                            {r.patientFirstName} {r.patientLastName}
+                          </button>
                           <span className="ml-2 text-xs font-normal text-slate-500 font-mono-tabular">
                             ({r.patientAge} ปี)
                           </span>
@@ -245,6 +397,7 @@ export function PatientRegistry({
                         <div className="text-xs text-slate-500 font-mono-tabular mt-0.5">
                           {r.nationalId ? formatNationalId(r.nationalId) : 'ไม่ระบุเลขบัตร'}
                           {r.phone ? ` · ${r.phone}` : ''}
+                          {r.secondaryContactPhone ? ` (สำรอง ${r.secondaryContactPhone})` : ''}
                         </div>
                       </td>
 
@@ -308,8 +461,17 @@ export function PatientRegistry({
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
+                              onClick={() => onViewDetail(r)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-slate-100 rounded-md transition-colors whitespace-nowrap"
+                              title="ดูรายละเอียดและประวัติการแก้ไข (Audit Trail)"
+                            >
+                              <History className="w-3.5 h-3.5" />
+                              ประวัติ
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => onPrint(r)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 rounded-md transition-colors"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 rounded-md transition-colors whitespace-nowrap"
                               title="พิมพ์ A4 / บันทึก PDF"
                             >
                               <Printer className="w-3.5 h-3.5" />
@@ -318,7 +480,7 @@ export function PatientRegistry({
                             <button
                               type="button"
                               onClick={() => onEdit(r)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-slate-100 rounded-md transition-colors"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-slate-100 rounded-md transition-colors whitespace-nowrap"
                               title="แก้ไขข้อมูล"
                             >
                               <Pencil className="w-3.5 h-3.5" />
@@ -345,6 +507,19 @@ export function PatientRegistry({
           </div>
         )}
       </div>
+
+      {showPdfPreview && (
+        <RegistryPdfPrintView
+          records={filteredRecords}
+          filterSummary={filterSummary}
+          filenamePrefix={pdfExportPrefix}
+          exporterName={exporterName}
+          onClose={() => setShowPdfPreview(false)}
+          onExportSuccess={(filename) =>
+            onNotify?.(`ส่งออกไฟล์ PDF "${filename}" (${filteredRecords.length} รายการ) แล้ว`)
+          }
+        />
+      )}
     </div>
   );
 }

@@ -99,6 +99,15 @@ service cloud.firestore {
         isValidPreferenceChoice(pref.dialysis);
     }
 
+    function isValidVitalSigns(v) {
+      return v is map &&
+        v.keys().hasAll(['bloodPressure', 'heartRate', 'oxygenSaturation']) &&
+        v.keys().hasOnly(['bloodPressure', 'heartRate', 'oxygenSaturation']) &&
+        v.bloodPressure is string && v.bloodPressure.size() <= 20 &&
+        v.heartRate is string && v.heartRate.size() <= 10 &&
+        v.oxygenSaturation is string && v.oxygenSaturation.size() <= 10;
+    }
+
     // --- Validation Blueprints ---
     function isValidAcpRecord(data) {
       return data.keys().hasAll([
@@ -116,7 +125,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'formType', 'status', 'facilityId', 'facilityName',
           'patientFirstName', 'patientLastName', 'patientAge', 'nationalId',
-          'address', 'phone', 'diagnosis', 'attendingPhysician',
+          'address', 'phone', 'secondaryContactPhone', 'diagnosis', 'vitalSigns', 'attendingPhysician',
           'healthCoverage', 'counselingDate', 'participants', 'capacityCriteria',
           'surrogateName', 'surrogateRelation', 'surrogatePhone', 'preferences',
           'preferredPlace', 'preferredPlaceOther', 'spiritualNeeds', 'notes',
@@ -135,7 +144,9 @@ service cloud.firestore {
         data.nationalId is string && data.nationalId.size() <= 20 &&
         data.address is string && data.address.size() <= 400 &&
         data.phone is string && data.phone.size() <= 40 &&
+        (!('secondaryContactPhone' in data) || (data.secondaryContactPhone is string && data.secondaryContactPhone.size() <= 40)) &&
         data.diagnosis is string && data.diagnosis.size() <= 400 &&
+        (!('vitalSigns' in data) || isValidVitalSigns(data.vitalSigns)) &&
         data.attendingPhysician is string && data.attendingPhysician.size() <= 150 &&
         data.healthCoverage is string && data.healthCoverage.size() <= 100 &&
         data.counselingDate is string && data.counselingDate.size() <= 20 &&
@@ -195,6 +206,30 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidAuditAction(val) {
+      return val is string && val in ['create', 'update', 'status_change', 'restore'];
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'action', 'actorUid', 'actorName', 'actorProfession', 'actorFacility',
+          'changedSections', 'summary', 'statusSnapshot', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'action', 'actorUid', 'actorName', 'actorProfession', 'actorFacility',
+          'changedSections', 'summary', 'statusSnapshot', 'createdAt'
+        ]) &&
+        isValidAuditAction(data.action) &&
+        isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 150 &&
+        data.actorProfession is string && data.actorProfession.size() <= 100 &&
+        data.actorFacility is string && data.actorFacility.size() <= 150 &&
+        data.changedSections is string && data.changedSections.size() <= 400 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
+        data.statusSnapshot is string && data.statusSnapshot in ['active', 'revised', 'archived'] &&
+        data.createdAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // 1. ACP Patient Records
@@ -222,7 +257,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'formType', 'status', 'facilityId', 'facilityName',
               'patientFirstName', 'patientLastName', 'patientAge', 'nationalId',
-              'address', 'phone', 'diagnosis', 'attendingPhysician',
+              'address', 'phone', 'secondaryContactPhone', 'diagnosis', 'vitalSigns', 'attendingPhysician',
               'healthCoverage', 'counselingDate', 'participants', 'capacityCriteria',
               'surrogateName', 'surrogateRelation', 'surrogatePhone', 'preferences',
               'preferredPlace', 'preferredPlaceOther', 'spiritualNeeds', 'notes',
@@ -235,6 +270,28 @@ service cloud.firestore {
 
       allow delete: if isValidId(recordId) &&
         (isAdmin() || (isApprovedStaff() && existing().createdByUid == request.auth.uid));
+
+      // 1a. Append-only Audit Trail for each ACP record
+      match /audit_logs/{logId} {
+        allow get: if isValidId(recordId) &&
+          isValidId(logId) &&
+          isApprovedStaff() &&
+          exists(/databases/$(database)/documents/acp_records/$(recordId));
+
+        allow list: if isValidId(recordId) &&
+          isApprovedStaff() &&
+          resource.data.action in ['create', 'update', 'status_change', 'restore'];
+
+        allow create: if isValidId(recordId) &&
+          isValidId(logId) &&
+          isApprovedStaff() &&
+          exists(/databases/$(database)/documents/acp_records/$(recordId)) &&
+          isValidAuditLog(incoming()) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+
+        allow update, delete: if false;
+      }
     }
 
     // 2. Network Healthcare Facilities (Donphut Hospital & รพ.สต.)

@@ -9,6 +9,7 @@ import {
   LogOut,
   Menu,
   RefreshCw,
+  SlidersHorizontal,
   Users,
   X,
 } from 'lucide-react';
@@ -39,6 +40,9 @@ import {
   VALID_ID_REGEX,
   type AcpRecord,
   type AcpRecordData,
+  type AuditAction,
+  type AuditLog,
+  type AuditLogData,
   type Facility,
   type FacilityType,
   type FormType,
@@ -50,7 +54,10 @@ import {
   type StaffStatus,
 } from './types/acp';
 import {
+  computeAcpAuditDiff,
+  formatStatusLabel,
   sanitizeAcpPayload,
+  sanitizeAuditLogPayload,
   sanitizeFacilityId,
   truncateStr,
   type SystemBackupBundle,
@@ -60,12 +67,21 @@ import { AcpPrintView } from './components/AcpPrintView';
 import { PendingApprovalScreen, SignInScreen } from './components/AuthGate';
 import { DashboardOverview } from './components/DashboardOverview';
 import { DataManagement } from './components/DataManagement';
+import { ExecutiveReportPrintView } from './components/ExecutiveReportPrintView';
 import { FacilityManager } from './components/FacilityManager';
 import { HospitalEmblem } from './components/HospitalEmblem';
+import { PatientDetailModal } from './components/PatientDetailModal';
 import { PatientRegistry } from './components/PatientRegistry';
 import { StaffManager } from './components/StaffManager';
+import { UiPreferencesModal } from './components/UiPreferencesModal';
 import { UserGuide } from './components/UserGuide';
 import { UserGuidePrintView } from './components/UserGuidePrintView';
+import {
+  applyUiPrefsToDom,
+  loadUiPrefs,
+  saveUiPrefs,
+  type UiPreferences,
+} from './types/uiPrefs';
 
 type ActiveView = 'dashboard' | 'registry' | 'form' | 'facilities' | 'data' | 'staff' | 'guide';
 
@@ -88,12 +104,22 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [facilityFilter, setFacilityFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | RecordStatus>('all');
+  const [fiscalYearFilter, setFiscalYearFilter] = useState<string>('all');
 
   const [editingRecord, setEditingRecord] = useState<AcpRecord | null>(null);
   const [newFormType, setNewFormType] = useState<FormType>('patient');
+  const [detailRecord, setDetailRecord] = useState<AcpRecord | null>(null);
   const [printingRecord, setPrintingRecord] = useState<AcpRecord | null>(null);
+  const [printingExecutiveReport, setPrintingExecutiveReport] = useState(false);
   const [printingGuide, setPrintingGuide] = useState(false);
+  const [uiPrefs, setUiPrefs] = useState<UiPreferences>(() => loadUiPrefs());
+  const [uiModalOpen, setUiModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    applyUiPrefsToDom(uiPrefs);
+    saveUiPrefs(uiPrefs);
+  }, [uiPrefs]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -412,6 +438,72 @@ export default function App() {
     }
   };
 
+  const writeAuditLog = useCallback(
+    async (
+      recordId: string,
+      params: {
+        action: AuditAction;
+        changedSections: string;
+        summary: string;
+        statusSnapshot: RecordStatus;
+      }
+    ) => {
+      if (!user) return;
+      const logId = `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const logPath = `acp_records/${recordId}/audit_logs/${logId}`;
+      const actorName =
+        staffProfile?.displayName || user.displayName || user.email || 'เจ้าหน้าที่';
+      const actorProfession = staffProfile?.profession || 'บุคลากรทางการแพทย์';
+      const actorFacility = staffProfile?.facilityName || 'โรงพยาบาลดอนพุด';
+      const sanitizedLog = sanitizeAuditLogPayload({
+        action: params.action,
+        actorUid: user.uid,
+        actorName,
+        actorProfession,
+        actorFacility,
+        changedSections: params.changedSections,
+        summary: params.summary,
+        statusSnapshot: params.statusSnapshot,
+      });
+      try {
+        await setDoc(doc(db, 'acp_records', recordId, 'audit_logs', logId), {
+          ...sanitizedLog,
+          createdAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, logPath);
+      }
+    },
+    [user, staffProfile]
+  );
+
+  const fetchAuditLogs = useCallback(
+    async (recordId: string): Promise<AuditLog[]> => {
+      const logCollectionPath = `acp_records/${recordId}/audit_logs`;
+      const q = query(
+        collection(db, 'acp_records', recordId, 'audit_logs'),
+        where('action', 'in', ['create', 'update', 'status_change', 'restore']),
+        limit(50)
+      );
+      try {
+        const snap = await getDocs(q);
+        return snap.docs
+          .map((d) => ({
+            id: d.id,
+            ...(d.data() as AuditLogData),
+          }))
+          .sort((a, b) => {
+            const tA = a.createdAt?.toMillis?.() ?? 0;
+            const tB = b.createdAt?.toMillis?.() ?? 0;
+            return tB - tA;
+          });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, logCollectionPath);
+      }
+    },
+    []
+  );
+
   const handleSaveRecord = async (
     draft: Omit<AcpRecordData, 'createdByUid' | 'createdByName' | 'createdAt' | 'updatedAt'>,
     openPrintAfter: boolean
@@ -429,6 +521,18 @@ export default function App() {
         await updateDoc(doc(db, 'acp_records', editingRecord.id), {
           ...sanitized,
           updatedAt: serverTimestamp(),
+        });
+        const diff = computeAcpAuditDiff(editingRecord, sanitized);
+        await writeAuditLog(editingRecord.id, {
+          action:
+            editingRecord.status !== sanitized.status &&
+            diff.changedSections.startsWith('สถานะ') &&
+            !diff.changedSections.includes(',')
+              ? 'status_change'
+              : 'update',
+          changedSections: diff.changedSections,
+          summary: diff.summary,
+          statusSnapshot: sanitized.status,
         });
         await fetchNetworkData();
         const updatedObj: AcpRecord = {
@@ -452,6 +556,12 @@ export default function App() {
           ...sanitized,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
+        });
+        await writeAuditLog(newId, {
+          action: 'create',
+          changedSections: 'สร้างเอกสาร ACP ฉบับใหม่',
+          summary: `สร้างเอกสาร ACP ${sanitized.formType === 'patient' ? 'สำหรับผู้ป่วย' : 'สำหรับผู้ตัดสินใจแทน'} (${sanitized.patientFirstName} ${sanitized.patientLastName})`,
+          statusSnapshot: sanitized.status,
         });
         await fetchNetworkData();
         const createdObj: AcpRecord = {
@@ -553,9 +663,15 @@ export default function App() {
         nationalId: rec.nationalId || '',
         address: rec.address || '',
         phone: rec.phone || '',
+        secondaryContactPhone: rec.secondaryContactPhone || '',
         diagnosis: rec.diagnosis || '',
         attendingPhysician: rec.attendingPhysician || '',
         healthCoverage: rec.healthCoverage || '',
+        vitalSigns: {
+          bloodPressure: rec.vitalSigns?.bloodPressure || '',
+          heartRate: rec.vitalSigns?.heartRate || '',
+          oxygenSaturation: rec.vitalSigns?.oxygenSaturation || '',
+        },
         counselingDate: rec.counselingDate || '',
         participants: {
           patient: Boolean(rec.participants?.patient),
@@ -617,6 +733,12 @@ export default function App() {
             ...sanitized,
             updatedAt: serverTimestamp(),
           });
+          await writeAuditLog(docId, {
+            action: 'restore',
+            changedSections: 'กู้คืนและเขียนทับจากไฟล์สำรอง',
+            summary: `นำเข้าข้อมูลทับจากไฟล์สำรองระบบ (${bundle.metadata.exportedAt ? bundle.metadata.exportedAt.slice(0, 10) : 'JSON'})`,
+            statusSnapshot: sanitized.status,
+          });
           updated += 1;
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, path);
@@ -628,6 +750,12 @@ export default function App() {
             ...sanitized,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
+          });
+          await writeAuditLog(docId, {
+            action: 'restore',
+            changedSections: 'นำเข้าข้อมูลใหม่จากไฟล์สำรอง',
+            summary: `นำเข้าข้อมูลผู้ป่วยใหม่จากไฟล์สำรองระบบ (${sanitized.patientFirstName} ${sanitized.patientLastName})`,
+            statusSnapshot: sanitized.status,
           });
           created += 1;
         } catch (err) {
@@ -656,6 +784,12 @@ export default function App() {
         await updateDoc(doc(db, 'acp_records', id), {
           status: nextStatus,
           updatedAt: serverTimestamp(),
+        });
+        await writeAuditLog(id, {
+          action: 'status_change',
+          changedSections: `สถานะ (${formatStatusLabel(existing.status)} → ${formatStatusLabel(nextStatus)})`,
+          summary: `ปรับปรุงสถานะเอกสารแบบกลุ่มจาก "${formatStatusLabel(existing.status)}" เป็น "${formatStatusLabel(nextStatus)}"`,
+          statusSnapshot: nextStatus,
         });
         count += 1;
       } catch (err) {
@@ -705,6 +839,11 @@ export default function App() {
           diagnosis: 'End-stage COPD with cor pulmonale',
           attendingPhysician: 'นพ.กิตติศักดิ์ แพทย์ดอนพุด',
           healthCoverage: 'บัตรทอง (UC)',
+          vitalSigns: {
+            bloodPressure: '134/82',
+            heartRate: '92',
+            oxygenSaturation: '91',
+          },
           counselingDate: new Date().toISOString().slice(0, 10),
           participants: {
             patient: true,
@@ -762,6 +901,11 @@ export default function App() {
           diagnosis: 'Advanced Dementia / Post-stroke bedridden',
           attendingPhysician: 'พญ.ศิริพร เมตตาจิต',
           healthCoverage: 'ผู้สูงอายุ / ผู้พิการ (ท.74)',
+          vitalSigns: {
+            bloodPressure: '118/74',
+            heartRate: '76',
+            oxygenSaturation: '97',
+          },
           counselingDate: new Date().toISOString().slice(0, 10),
           participants: {
             patient: false,
@@ -819,6 +963,11 @@ export default function App() {
           diagnosis: 'CA Colon Stage IV',
           attendingPhysician: 'นพ.กิตติศักดิ์ แพทย์ดอนพุด',
           healthCoverage: 'บัตรทอง (UC)',
+          vitalSigns: {
+            bloodPressure: '112/68',
+            heartRate: '84',
+            oxygenSaturation: '96',
+          },
           counselingDate: new Date().toISOString().slice(0, 10),
           participants: {
             patient: true,
@@ -871,6 +1020,12 @@ export default function App() {
           ...sanitized,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
+        });
+        await writeAuditLog(id, {
+          action: 'create',
+          changedSections: 'สร้างข้อมูลตัวอย่าง ACP',
+          summary: `สร้างข้อมูลตัวอย่าง ${sanitized.patientFirstName} ${sanitized.patientLastName}`,
+          statusSnapshot: sanitized.status,
         });
       }
       await fetchNetworkData();
@@ -958,16 +1113,28 @@ export default function App() {
     { id: 'guide', label: 'คู่มือและขยายผล', icon: BookOpen },
   ];
 
+  const isCompactSidebar = uiPrefs.sidebarMode === 'compact';
+
   return (
     <div className="min-h-screen bg-slate-50 flex">
       {/* Desktop Sidebar */}
-      <aside className="no-print hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white border-r border-slate-200">
-        <div className="p-5 border-b border-slate-200 flex items-center gap-3">
+      <aside
+        className={`no-print hidden lg:flex lg:flex-col lg:shrink-0 bg-white border-r border-slate-200 transition-all ${
+          isCompactSidebar ? 'lg:w-20' : 'lg:w-64'
+        }`}
+      >
+        <div
+          className={`border-b border-slate-200 flex items-center ${
+            isCompactSidebar ? 'p-4 justify-center' : 'p-5 gap-3'
+          }`}
+        >
           <HospitalEmblem className="w-10 h-10 shrink-0" />
-          <div className="min-w-0">
-            <div className="text-sm font-bold text-slate-900 truncate">Donphut ACP</div>
-            <div className="text-xs text-slate-500 truncate">รพ.ดอนพุด · จ.สระบุรี</div>
-          </div>
+          {!isCompactSidebar && (
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-slate-900 truncate">Donphut ACP</div>
+              <div className="text-xs text-slate-500 truncate">รพ.ดอนพุด · จ.สระบุรี</div>
+            </div>
+          )}
         </div>
 
         <nav className="flex-1 p-3 space-y-1">
@@ -978,6 +1145,7 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
+                title={item.label}
                 onClick={() => {
                   if (item.id === 'form') {
                     openNewForm('patient');
@@ -986,7 +1154,9 @@ export default function App() {
                     setActiveView(item.id);
                   }
                 }}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                className={`w-full flex items-center ${
+                  isCompactSidebar ? 'justify-center px-2 py-2.5' : 'justify-between gap-2 px-3 py-2.5'
+                } text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-teal-50 text-teal-800'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -994,9 +1164,9 @@ export default function App() {
               >
                 <span className="flex items-center gap-2.5 min-w-0">
                   <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
+                  {!isCompactSidebar && <span className="truncate">{item.label}</span>}
                 </span>
-                {item.badge !== undefined && (
+                {!isCompactSidebar && item.badge !== undefined && (
                   <span className="text-xs font-semibold text-amber-700 font-mono-tabular">
                     {item.badge}
                   </span>
@@ -1006,22 +1176,34 @@ export default function App() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200 space-y-3">
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-900 truncate">
-              {staffProfile?.displayName || user.displayName || 'บุคลากร'}
+        <div className={`border-t border-slate-200 space-y-2 ${isCompactSidebar ? 'p-3' : 'p-4'}`}>
+          {!isCompactSidebar && (
+            <div className="min-w-0 pb-1">
+              <div className="text-xs font-semibold text-slate-900 truncate">
+                {staffProfile?.displayName || user.displayName || 'บุคลากร'}
+              </div>
+              <div className="text-xs text-slate-500 truncate">
+                {staffProfile?.facilityName || 'โรงพยาบาลดอนพุด'}
+              </div>
             </div>
-            <div className="text-xs text-slate-500 truncate">
-              {staffProfile?.facilityName || 'โรงพยาบาลดอนพุด'}
-            </div>
-          </div>
+          )}
           <button
             type="button"
-            onClick={() => void handleSignOut()}
-            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+            title="ตั้งค่าการแสดงผลและ UX/UI"
+            onClick={() => setUiModalOpen(true)}
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:text-teal-800 border border-slate-200 hover:border-teal-300 hover:bg-teal-50/60 rounded-lg transition-colors whitespace-nowrap"
           >
-            <LogOut className="w-3.5 h-3.5" />
-            ออกจากระบบ
+            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+            {!isCompactSidebar && <span>ตั้งค่า UX/UI</span>}
+          </button>
+          <button
+            type="button"
+            title="ออกจากระบบ"
+            onClick={() => void handleSignOut()}
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
+            {!isCompactSidebar && <span>ออกจากระบบ</span>}
           </button>
         </div>
       </aside>
@@ -1084,7 +1266,18 @@ export default function App() {
                 );
               })}
             </nav>
-            <div className="p-4 border-t border-slate-200">
+            <div className="p-4 border-t border-slate-200 space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setUiModalOpen(true);
+                }}
+                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                ตั้งค่า UX/UI
+              </button>
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
@@ -1145,8 +1338,12 @@ export default function App() {
               records={records}
               facilities={facilities}
               loading={dataLoading}
+              selectedFiscalYear={fiscalYearFilter}
+              onFiscalYearChange={setFiscalYearFilter}
               onNewForm={openNewForm}
+              onViewDetail={(rec) => setDetailRecord(rec)}
               onOpenPrint={(rec) => setPrintingRecord(rec)}
+              onOpenExecutiveReport={() => setPrintingExecutiveReport(true)}
               onEditRecord={openEditRecord}
               onFilterByFacility={(facId) => {
                 setFacilityFilter(facId);
@@ -1176,12 +1373,17 @@ export default function App() {
               onFacilityFilterChange={setFacilityFilter}
               selectedStatusFilter={statusFilter}
               onStatusFilterChange={setStatusFilter}
+              selectedFiscalYear={fiscalYearFilter}
+              onFiscalYearChange={setFiscalYearFilter}
               onNewForm={openNewForm}
+              onViewDetail={(rec) => setDetailRecord(rec)}
               onEdit={openEditRecord}
               onPrint={(rec) => setPrintingRecord(rec)}
               onDelete={handleDeleteRecord}
               currentUid={user.uid}
               isAdmin={isAdmin}
+              exporterName={staffProfile?.displayName || user.displayName || 'เจ้าหน้าที่'}
+              onNotify={showToast}
             />
           )}
 
@@ -1250,6 +1452,23 @@ export default function App() {
         </main>
       </div>
 
+      {/* Patient Detail & Audit Trail Modal */}
+      {detailRecord && (
+        <PatientDetailModal
+          record={detailRecord}
+          fetchAuditLogs={fetchAuditLogs}
+          onClose={() => setDetailRecord(null)}
+          onEdit={(rec) => {
+            setDetailRecord(null);
+            openEditRecord(rec);
+          }}
+          onPrint={(rec) => {
+            setDetailRecord(null);
+            setPrintingRecord(rec);
+          }}
+        />
+      )}
+
       {/* Print A4 Preview Modal */}
       {printingRecord && (
         <AcpPrintView
@@ -1259,9 +1478,31 @@ export default function App() {
         />
       )}
 
+      {/* MOPH A4 Landscape Executive Report Preview */}
+      {printingExecutiveReport && (
+        <ExecutiveReportPrintView
+          records={records}
+          facilities={facilities}
+          initialFiscalYear={fiscalYearFilter}
+          presenterName={staffProfile?.displayName || user.displayName || 'เจ้าหน้าที่'}
+          presenterProfession={staffProfile?.profession || 'บุคลากรผู้รับผิดชอบ'}
+          presenterFacility={staffProfile?.facilityName || 'โรงพยาบาลดอนพุด'}
+          onClose={() => setPrintingExecutiveReport(false)}
+        />
+      )}
+
       {/* Printable User Guide Modal */}
       {printingGuide && (
         <UserGuidePrintView onClose={() => setPrintingGuide(false)} />
+      )}
+
+      {/* UX/UI Preferences Modal */}
+      {uiModalOpen && (
+        <UiPreferencesModal
+          prefs={uiPrefs}
+          onChange={setUiPrefs}
+          onClose={() => setUiModalOpen(false)}
+        />
       )}
 
       {/* Toast Notification */}

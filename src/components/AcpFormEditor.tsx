@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Activity,
   ArrowLeft,
   CheckSquare,
   Plus,
@@ -60,9 +61,15 @@ export function AcpFormEditor({
         nationalId: initialRecord.nationalId,
         address: initialRecord.address,
         phone: initialRecord.phone,
+        secondaryContactPhone: initialRecord.secondaryContactPhone ?? '',
         diagnosis: initialRecord.diagnosis,
         attendingPhysician: initialRecord.attendingPhysician,
         healthCoverage: initialRecord.healthCoverage,
+        vitalSigns: {
+          bloodPressure: initialRecord.vitalSigns?.bloodPressure ?? '',
+          heartRate: initialRecord.vitalSigns?.heartRate ?? '',
+          oxygenSaturation: initialRecord.vitalSigns?.oxygenSaturation ?? '',
+        },
         counselingDate: initialRecord.counselingDate,
         participants: { ...initialRecord.participants },
         capacityCriteria: { ...initialRecord.capacityCriteria },
@@ -372,13 +379,31 @@ export function AcpFormEditor({
           </div>
 
           <div className="md:col-span-4">
-            <label className="block text-sm font-medium text-slate-700 mb-1">เบอร์โทรศัพท์</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              เบอร์โทรศัพท์หลัก
+            </label>
             <input
               type="tel"
               maxLength={40}
               value={form.phone}
               onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
               placeholder="08X-XXX-XXXX"
+              className="w-full px-3.5 py-2.5 text-sm font-mono-tabular border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+            />
+          </div>
+
+          <div className="md:col-span-4">
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              เบอร์ผู้ติดต่อสำรอง (คนที่ 2)
+            </label>
+            <input
+              type="tel"
+              maxLength={40}
+              value={form.secondaryContactPhone ?? ''}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, secondaryContactPhone: e.target.value }))
+              }
+              placeholder="เบอร์ฉุกเฉินสำรอง 08X-XXX-XXXX"
               className="w-full px-3.5 py-2.5 text-sm font-mono-tabular border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
             />
           </div>
@@ -402,7 +427,7 @@ export function AcpFormEditor({
             </select>
           </div>
 
-          <div className="md:col-span-12">
+          <div className="md:col-span-8">
             <label className="block text-sm font-medium text-slate-700 mb-1">ที่อยู่ที่ติดต่อได้</label>
             <input
               type="text"
@@ -484,6 +509,120 @@ export function AcpFormEditor({
                 </button>
               </div>
             )}
+          </div>
+        </div>
+
+        {/* Vital Signs */}
+        <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Activity className="w-4 h-4 text-teal-700 shrink-0" />
+              <span className="text-sm font-semibold text-slate-900">
+                สัญญาณชีพล่าสุด (Vital Signs)
+              </span>
+            </div>
+            <span className="text-xs text-slate-500">
+              บันทึกค่าแรกรับหรือขณะให้คำแนะนำ (ไม่บังคับ)
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                ความดันโลหิต (BP)
+              </label>
+              <div className="relative">
+                <input
+                  type="text"
+                  maxLength={20}
+                  value={form.vitalSigns?.bloodPressure ?? ''}
+                  onChange={(e) => {
+                    const sanitized = e.target.value.replace(/[^0-9/]/g, '');
+                    setForm((p) => ({
+                      ...p,
+                      vitalSigns: {
+                        bloodPressure: sanitized,
+                        heartRate: p.vitalSigns?.heartRate ?? '',
+                        oxygenSaturation: p.vitalSigns?.oxygenSaturation ?? '',
+                      },
+                    }));
+                  }}
+                  placeholder="เช่น 120/80"
+                  className="w-full pl-3.5 pr-14 py-2 text-sm font-mono-tabular bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                />
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">
+                  mmHg
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                อัตราการเต้นของหัวใจ (HR)
+              </label>
+              <div className="relative">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={form.vitalSigns?.heartRate ?? ''}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '');
+                    setForm((p) => ({
+                      ...p,
+                      vitalSigns: {
+                        bloodPressure: p.vitalSigns?.bloodPressure ?? '',
+                        heartRate: digits,
+                        oxygenSaturation: p.vitalSigns?.oxygenSaturation ?? '',
+                      },
+                    }));
+                  }}
+                  placeholder="เช่น 78"
+                  className="w-full pl-3.5 pr-12 py-2 text-sm font-mono-tabular bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                />
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">
+                  bpm
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                ความอิ่มตัวของออกซิเจน (SpO₂)
+              </label>
+              <div className="relative">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={form.vitalSigns?.oxygenSaturation ?? ''}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '');
+                    const clamped =
+                      digits !== '' && Number(digits) > 100 ? '100' : digits;
+                    setForm((p) => ({
+                      ...p,
+                      vitalSigns: {
+                        bloodPressure: p.vitalSigns?.bloodPressure ?? '',
+                        heartRate: p.vitalSigns?.heartRate ?? '',
+                        oxygenSaturation: clamped,
+                      },
+                    }));
+                  }}
+                  placeholder="เช่น 98"
+                  className="w-full pl-3.5 pr-10 py-2 text-sm font-mono-tabular bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                />
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">
+                  %
+                </span>
+              </div>
+              {form.vitalSigns?.oxygenSaturation &&
+                Number(form.vitalSigns.oxygenSaturation) < 94 && (
+                  <p className="mt-1 text-xs font-medium text-amber-700">
+                    ค่า SpO₂ ต่ำกว่าเกณฑ์ปกติ (&lt; 94%)
+                  </p>
+                )}
+            </div>
           </div>
         </div>
 
