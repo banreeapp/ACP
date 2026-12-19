@@ -44,6 +44,15 @@ service cloud.firestore {
       );
     }
 
+    function isEditorStaff() {
+      return isBootstrapAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/staff_profiles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/staff_profiles/$(request.auth.uid)).data.status == 'approved' &&
+        get(/databases/$(database)/documents/staff_profiles/$(request.auth.uid)).data.role in ['admin', 'staff']
+      );
+    }
+
     function isValidPreferenceChoice(val) {
       return val is string && val in ['decline', 'accept', 'undecided'];
     }
@@ -125,7 +134,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'formType', 'status', 'facilityId', 'facilityName',
           'patientFirstName', 'patientLastName', 'patientAge', 'nationalId',
-          'address', 'phone', 'secondaryContactPhone', 'diagnosis', 'vitalSigns', 'attendingPhysician',
+          'address', 'phone', 'secondaryContactPhone', 'diagnosis', 'underlyingConditions', 'drugAllergies', 'vitalSigns', 'attendingPhysician',
           'healthCoverage', 'counselingDate', 'participants', 'capacityCriteria',
           'surrogateName', 'surrogateRelation', 'surrogatePhone', 'preferences',
           'preferredPlace', 'preferredPlaceOther', 'spiritualNeeds', 'notes',
@@ -146,6 +155,8 @@ service cloud.firestore {
         data.phone is string && data.phone.size() <= 40 &&
         (!('secondaryContactPhone' in data) || (data.secondaryContactPhone is string && data.secondaryContactPhone.size() <= 40)) &&
         data.diagnosis is string && data.diagnosis.size() <= 400 &&
+        (!('underlyingConditions' in data) || (data.underlyingConditions is string && data.underlyingConditions.size() <= 500)) &&
+        (!('drugAllergies' in data) || (data.drugAllergies is string && data.drugAllergies.size() <= 500)) &&
         (!('vitalSigns' in data) || isValidVitalSigns(data.vitalSigns)) &&
         data.attendingPhysician is string && data.attendingPhysician.size() <= 150 &&
         data.healthCoverage is string && data.healthCoverage.size() <= 100 &&
@@ -197,7 +208,7 @@ service cloud.firestore {
         isValidId(data.uid) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 150 &&
-        data.role is string && data.role in ['admin', 'staff'] &&
+        data.role is string && data.role in ['admin', 'staff', 'viewer'] &&
         data.status is string && data.status in ['approved', 'pending', 'revoked'] &&
         isValidId(data.facilityId) &&
         data.facilityName is string && data.facilityName.size() >= 1 && data.facilityName.size() <= 150 &&
@@ -238,14 +249,14 @@ service cloud.firestore {
       allow list: if isApprovedStaff() && resource.data.status in ['active', 'revised', 'archived'];
 
       allow create: if isValidId(recordId) &&
-        isApprovedStaff() &&
+        isEditorStaff() &&
         isValidAcpRecord(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
 
       allow update: if isValidId(recordId) &&
-        isApprovedStaff() &&
+        isEditorStaff() &&
         isValidAcpRecord(incoming()) &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
@@ -257,7 +268,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'formType', 'status', 'facilityId', 'facilityName',
               'patientFirstName', 'patientLastName', 'patientAge', 'nationalId',
-              'address', 'phone', 'secondaryContactPhone', 'diagnosis', 'vitalSigns', 'attendingPhysician',
+              'address', 'phone', 'secondaryContactPhone', 'diagnosis', 'underlyingConditions', 'drugAllergies', 'vitalSigns', 'attendingPhysician',
               'healthCoverage', 'counselingDate', 'participants', 'capacityCriteria',
               'surrogateName', 'surrogateRelation', 'surrogatePhone', 'preferences',
               'preferredPlace', 'preferredPlaceOther', 'spiritualNeeds', 'notes',
@@ -269,7 +280,7 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(recordId) &&
-        (isAdmin() || (isApprovedStaff() && existing().createdByUid == request.auth.uid));
+        (isAdmin() || (isEditorStaff() && existing().createdByUid == request.auth.uid));
 
       // 1a. Append-only Audit Trail for each ACP record
       match /audit_logs/{logId} {
@@ -284,7 +295,7 @@ service cloud.firestore {
 
         allow create: if isValidId(recordId) &&
           isValidId(logId) &&
-          isApprovedStaff() &&
+          isEditorStaff() &&
           exists(/databases/$(database)/documents/acp_records/$(recordId)) &&
           isValidAuditLog(incoming()) &&
           incoming().actorUid == request.auth.uid &&
@@ -300,7 +311,7 @@ service cloud.firestore {
       allow list: if isApprovedStaff() && resource.data.type in ['hospital', 'pcu', 'other'];
 
       allow create: if isValidId(facilityId) &&
-        isApprovedStaff() &&
+        isEditorStaff() &&
         isValidFacility(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
         incoming().createdAt == request.time;
@@ -318,7 +329,7 @@ service cloud.firestore {
     // 3. Staff Profiles & Access Approvals
     match /staff_profiles/{uid} {
       allow get: if isValidId(uid) && isSignedIn() && (uid == request.auth.uid || isAdmin());
-      allow list: if isAdmin() && resource.data.role in ['admin', 'staff'];
+      allow list: if isAdmin() && resource.data.role in ['admin', 'staff', 'viewer'];
 
       allow create: if isValidId(uid) &&
         isSignedIn() &&

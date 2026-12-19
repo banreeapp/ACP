@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
+  BedDouble,
   CheckCircle2,
   Clock,
   History,
@@ -25,17 +27,21 @@ import {
 interface PatientDetailModalProps {
   record: AcpRecord;
   fetchAuditLogs: (recordId: string) => Promise<AuditLog[]>;
+  canEdit?: boolean;
   onClose: () => void;
   onEdit: (record: AcpRecord) => void;
   onPrint: (record: AcpRecord) => void;
+  onPrintSummaryCard: (record: AcpRecord) => void;
 }
 
 export function PatientDetailModal({
   record,
   fetchAuditLogs,
+  canEdit = true,
   onClose,
   onEdit,
   onPrint,
+  onPrintSummaryCard,
 }: PatientDetailModalProps) {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(true);
@@ -107,7 +113,16 @@ export function PatientDetailModal({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onPrintSummaryCard(record)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 bg-white hover:bg-teal-50 border border-teal-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              title="พิมพ์ใบสรุปคำสั่งฉบับย่อสำหรับติดไว้ที่หัวเตียงผู้ป่วยที่บ้าน"
+            >
+              <BedDouble className="w-3.5 h-3.5" />
+              บัตรติดหัวเตียง
+            </button>
             <button
               type="button"
               onClick={() => onPrint(record)}
@@ -116,14 +131,16 @@ export function PatientDetailModal({
               <Printer className="w-3.5 h-3.5" />
               พิมพ์ A4
             </button>
-            <button
-              type="button"
-              onClick={() => onEdit(record)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-              แก้ไขเอกสาร
-            </button>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => onEdit(record)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                แก้ไขเอกสาร
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -240,6 +257,31 @@ export function PatientDetailModal({
                   <dt className="text-slate-500 shrink-0">โรค/ภาวะเจ็บป่วย</dt>
                   <dd className="text-slate-900 font-medium text-right">
                     {record.diagnosis || '-'}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt className="text-slate-500 shrink-0">โรคประจำตัวเพิ่มเติม</dt>
+                  <dd className="text-slate-800 text-right">
+                    {record.underlyingConditions || '-'}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt className="text-slate-500 shrink-0">ประวัติการแพ้ยา</dt>
+                  <dd
+                    className={`text-right inline-flex items-center justify-end gap-1 ${
+                      record.drugAllergies?.trim() &&
+                      !/^(nkda|none|no\b|ไม่แพ้|ไม่มี|-+$|ปฏิเสธการแพ้)/i.test(
+                        record.drugAllergies.trim()
+                      )
+                        ? 'text-rose-700 font-semibold'
+                        : 'text-slate-800'
+                    }`}
+                  >
+                    {record.drugAllergies?.trim() &&
+                      !/^(nkda|none|no\b|ไม่แพ้|ไม่มี|-+$|ปฏิเสธการแพ้)/i.test(
+                        record.drugAllergies.trim()
+                      ) && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
+                    <span>{record.drugAllergies || '-'}</span>
                   </dd>
                 </div>
                 <div className="flex justify-between gap-4">

@@ -6,6 +6,7 @@ interface FacilityManagerProps {
   facilities: Facility[];
   records: AcpRecord[];
   isAdmin: boolean;
+  canEdit?: boolean;
   onAddFacility: (input: {
     name: string;
     type: FacilityType;
@@ -29,6 +30,7 @@ export function FacilityManager({
   facilities,
   records,
   isAdmin,
+  canEdit = true,
   onAddFacility,
   onUpdateFacility,
   onDeleteFacility,
@@ -89,7 +91,11 @@ export function FacilityManager({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Facility List */}
-      <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div
+        className={`${
+          canEdit ? 'lg:col-span-7' : 'lg:col-span-12'
+        } bg-white border border-slate-200 rounded-xl overflow-hidden`}
+      >
         <div className="px-6 py-4 border-b border-slate-200">
           <h3 className="text-base font-semibold text-slate-900">
             หน่วยบริการเครือข่าย อำเภอดอนพุด จังหวัดสระบุรี
@@ -184,6 +190,7 @@ export function FacilityManager({
       </div>
 
       {/* Add / Edit Facility Form */}
+      {canEdit && (
       <div
         ref={formRef}
         className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4"
@@ -296,6 +303,7 @@ export function FacilityManager({
           </div>
         </form>
       </div>
+      )}
     </div>
   );
 }

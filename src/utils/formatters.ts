@@ -218,6 +218,11 @@ export function sanitizeAcpPayload(
     phone: truncateStr(input.phone, MAX_LENGTHS.phone),
     secondaryContactPhone: truncateStr(input.secondaryContactPhone, MAX_LENGTHS.phone),
     diagnosis: truncateStr(input.diagnosis, MAX_LENGTHS.diagnosis),
+    underlyingConditions: truncateStr(
+      input.underlyingConditions,
+      MAX_LENGTHS.underlyingConditions
+    ),
+    drugAllergies: truncateStr(input.drugAllergies, MAX_LENGTHS.drugAllergies),
     vitalSigns: {
       bloodPressure: truncateStr(input.vitalSigns?.bloodPressure, MAX_LENGTHS.vitalBp),
       heartRate: truncateStr(input.vitalSigns?.heartRate, MAX_LENGTHS.vitalNumeric),
@@ -309,10 +314,12 @@ export function computeAcpAuditDiff(
   }
   if (
     prev.diagnosis !== next.diagnosis ||
+    (prev.underlyingConditions ?? '') !== (next.underlyingConditions ?? '') ||
+    (prev.drugAllergies ?? '') !== (next.drugAllergies ?? '') ||
     prev.attendingPhysician !== next.attendingPhysician ||
     prev.healthCoverage !== next.healthCoverage
   ) {
-    sections.push('การวินิจฉัย/แพทย์/สิทธิรักษา');
+    sections.push('การวินิจฉัย/โรคประจำตัว/แพ้ยา/แพทย์/สิทธิรักษา');
   }
   if (
     (prev.vitalSigns?.bloodPressure ?? '') !== (next.vitalSigns?.bloodPressure ?? '') ||
@@ -436,6 +443,8 @@ const EXPORT_HEADERS = [
   'เบอร์ผู้ติดต่อสำรอง (คนที่ 2)',
   'ที่อยู่',
   'โรคหรือภาวะเจ็บป่วย',
+  'โรคประจำตัวเพิ่มเติม',
+  'ประวัติการแพ้ยา',
   'ความดันโลหิต (mmHg)',
   'ชีพจร (bpm)',
   'ออกซิเจน (% SpO2)',
@@ -521,6 +530,8 @@ function buildExportRows(records: AcpRecord[], formatNumericAsCsvFormula: boolea
       fmtTextNum(r.secondaryContactPhone || ''),
       r.address,
       r.diagnosis,
+      r.underlyingConditions || '',
+      r.drugAllergies || '',
       r.vitalSigns?.bloodPressure || '',
       r.vitalSigns?.heartRate || '',
       r.vitalSigns?.oxygenSaturation || '',

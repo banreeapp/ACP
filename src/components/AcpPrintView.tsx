@@ -1,4 +1,4 @@
-import { Pencil, Printer, X } from 'lucide-react';
+import { BedDouble, Pencil, Printer, X } from 'lucide-react';
 import { CAPACITY_CRITERIA_ITEMS, TREATMENT_PREFERENCE_ITEMS } from '../constants/facilities';
 import type { AcpRecord, PreferenceChoice } from '../types/acp';
 import { formatNationalId, formatThaiDate } from '../utils/formatters';
@@ -6,8 +6,10 @@ import { HospitalEmblem } from './HospitalEmblem';
 
 interface AcpPrintViewProps {
   record: AcpRecord;
+  canEdit?: boolean;
   onClose: () => void;
   onEdit: (record: AcpRecord) => void;
+  onOpenSummaryCard?: (record: AcpRecord) => void;
 }
 
 function PrintCheckbox({ checked, label }: { checked: boolean; label: string }) {
@@ -30,7 +32,13 @@ function ChoiceCells({ value }: { value: PreferenceChoice }) {
   );
 }
 
-export function AcpPrintView({ record, onClose, onEdit }: AcpPrintViewProps) {
+export function AcpPrintView({
+  record,
+  canEdit = true,
+  onClose,
+  onEdit,
+  onOpenSummaryCard,
+}: AcpPrintViewProps) {
   const isPatient = record.formType === 'patient';
 
   return (
@@ -45,15 +53,28 @@ export function AcpPrintView({ record, onClose, onEdit }: AcpPrintViewProps) {
             {isPatient ? 'แบบสำหรับผู้ป่วย' : 'แบบสำหรับผู้ตัดสินใจแทนผู้ป่วย'} · กดพิมพ์แล้วเลือก Save as PDF เพื่อบันทึกเป็นไฟล์ PDF
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onEdit(record)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
-          >
-            <Pencil className="w-3.5 h-3.5" />
-            แก้ไขข้อมูล
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenSummaryCard && (
+            <button
+              type="button"
+              onClick={() => onOpenSummaryCard(record)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors whitespace-nowrap"
+              title="สลับไปพิมพ์ใบสรุปคำสั่งฉบับย่อสำหรับติดหัวเตียงผู้ป่วย"
+            >
+              <BedDouble className="w-3.5 h-3.5" />
+              บัตรติดหัวเตียง
+            </button>
+          )}
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => onEdit(record)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              แก้ไขข้อมูล
+            </button>
+          )}
           <button
             type="button"
             onClick={() => window.print()}
@@ -150,6 +171,26 @@ export function AcpPrintView({ record, onClose, onEdit }: AcpPrintViewProps) {
             <span>สิทธิการรักษา</span>
             <span className="border-b border-dotted border-slate-700 min-w-[95px] px-1">
               {record.healthCoverage || ' '}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span>โรคประจำตัวเพิ่มเติม</span>
+            <span className="border-b border-dotted border-slate-700 flex-1 min-w-[160px] px-1">
+              {record.underlyingConditions || '-'}
+            </span>
+            <span>ประวัติการแพ้ยา</span>
+            <span
+              className={`border-b border-dotted border-slate-700 min-w-[155px] px-1 ${
+                record.drugAllergies?.trim() &&
+                !/^(nkda|none|no\b|ไม่แพ้|ไม่มี|-+$|ปฏิเสธการแพ้)/i.test(
+                  record.drugAllergies.trim()
+                )
+                  ? 'font-semibold text-rose-800'
+                  : ''
+              }`}
+            >
+              {record.drugAllergies || '-'}
             </span>
           </div>
 

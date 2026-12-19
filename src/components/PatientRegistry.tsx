@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  BedDouble,
   Download,
   FilePlus2,
   FileText,
@@ -26,6 +27,24 @@ import {
 import { exportRegistrySummaryToPdf } from '../utils/registryPdfExport';
 import { RegistryPdfPrintView } from './RegistryPdfPrintView';
 
+type AgeRangeFilter = 'all' | 'under60' | '60to69' | '70to79' | '80plus';
+
+const AGE_RANGE_LABELS: Record<AgeRangeFilter, string> = {
+  all: 'ทุกช่วงอายุ',
+  under60: 'ต่ำกว่า 60 ปี',
+  '60to69': '60–69 ปี',
+  '70to79': '70–79 ปี',
+  '80plus': '80 ปีขึ้นไป',
+};
+
+function matchesAgeRange(age: number, range: AgeRangeFilter): boolean {
+  if (range === 'all') return true;
+  if (range === 'under60') return age < 60;
+  if (range === '60to69') return age >= 60 && age <= 69;
+  if (range === '70to79') return age >= 70 && age <= 79;
+  return age >= 80;
+}
+
 interface PatientRegistryProps {
   records: AcpRecord[];
   facilities: Facility[];
@@ -39,9 +58,11 @@ interface PatientRegistryProps {
   onViewDetail: (record: AcpRecord) => void;
   onEdit: (record: AcpRecord) => void;
   onPrint: (record: AcpRecord) => void;
+  onPrintSummaryCard: (record: AcpRecord) => void;
   onDelete: (record: AcpRecord) => Promise<void>;
   currentUid: string;
   isAdmin: boolean;
+  canEdit?: boolean;
   exporterName?: string;
   onNotify?: (message: string) => void;
 }
@@ -59,20 +80,46 @@ export function PatientRegistry({
   onViewDetail,
   onEdit,
   onPrint,
+  onPrintSummaryCard,
   onDelete,
   currentUid,
   isAdmin,
+  canEdit = true,
   exporterName = 'เจ้าหน้าที่เครือข่าย',
   onNotify,
 }: PatientRegistryProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [formTypeFilter, setFormTypeFilter] = useState<'all' | FormType>('all');
+  const [ageRangeFilter, setAgeRangeFilter] = useState<AgeRangeFilter>('all');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [showPdfPreview, setShowPdfPreview] = useState(false);
 
   const fiscalYears = useMemo(() => getAvailableFiscalYears(records), [records]);
+
+  const elderly80Count = useMemo(
+    () =>
+      records.filter((r) => {
+        if (selectedFacilityFilter !== 'all' && r.facilityId !== selectedFacilityFilter) {
+          return false;
+        }
+        if (formTypeFilter !== 'all' && r.formType !== formTypeFilter) {
+          return false;
+        }
+        if (selectedStatusFilter !== 'all' && r.status !== selectedStatusFilter) {
+          return false;
+        }
+        if (
+          selectedFiscalYear !== 'all' &&
+          String(getThaiFiscalYear(r.counselingDate) ?? '') !== selectedFiscalYear
+        ) {
+          return false;
+        }
+        return r.patientAge >= 80;
+      }).length,
+    [records, selectedFacilityFilter, formTypeFilter, selectedStatusFilter, selectedFiscalYear]
+  );
 
   const filteredRecords = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -90,6 +137,9 @@ export function PatientRegistry({
         selectedFiscalYear !== 'all' &&
         String(getThaiFiscalYear(r.counselingDate) ?? '') !== selectedFiscalYear
       ) {
+        return false;
+      }
+      if (!matchesAgeRange(r.patientAge, ageRangeFilter)) {
         return false;
       }
       if (!q) return true;
@@ -114,6 +164,7 @@ export function PatientRegistry({
     formTypeFilter,
     selectedStatusFilter,
     selectedFiscalYear,
+    ageRangeFilter,
     searchTerm,
   ]);
 
@@ -150,6 +201,9 @@ export function PatientRegistry({
     } else if (formTypeFilter === 'surrogate') {
       parts.push('แบบฟอร์ม: สำหรับผู้ตัดสินใจแทน');
     }
+    if (ageRangeFilter !== 'all') {
+      parts.push(`ช่วงอายุ: ${AGE_RANGE_LABELS[ageRangeFilter]}`);
+    }
     if (searchTerm.trim()) {
       parts.push(`คำค้น: "${searchTerm.trim()}"`);
     }
@@ -160,6 +214,7 @@ export function PatientRegistry({
     selectedStatusFilter,
     selectedFiscalYear,
     formTypeFilter,
+    ageRangeFilter,
     searchTerm,
   ]);
 
@@ -247,6 +302,19 @@ export function PatientRegistry({
               ))}
             </select>
 
+            <select
+              aria-label="กรองตามช่วงอายุผู้ป่วย"
+              value={ageRangeFilter}
+              onChange={(e) => setAgeRangeFilter(e.target.value as AgeRangeFilter)}
+              className="px-3 py-2 text-xs font-medium border border-slate-300 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-600"
+            >
+              <option value="all">ทุกช่วงอายุ</option>
+              <option value="under60">ต่ำกว่า 60 ปี</option>
+              <option value="60to69">60–69 ปี</option>
+              <option value="70to79">70–79 ปี</option>
+              <option value="80plus">80 ปีขึ้นไป</option>
+            </select>
+
             <button
               type="button"
               onClick={() => exportRecordsToCsv(filteredRecords, exportPrefix)}
@@ -298,25 +366,42 @@ export function PatientRegistry({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-100">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-            {[
-              { id: 'all' as const, label: 'ทั้งหมด' },
-              { id: 'patient' as const, label: 'สำหรับผู้ป่วย' },
-              { id: 'surrogate' as const, label: 'สำหรับผู้ตัดสินใจแทน' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFormTypeFilter(tab.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                  formTypeFilter === tab.id
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              {[
+                { id: 'all' as const, label: 'ทั้งหมด' },
+                { id: 'patient' as const, label: 'สำหรับผู้ป่วย' },
+                { id: 'surrogate' as const, label: 'สำหรับผู้ตัดสินใจแทน' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFormTypeFilter(tab.id)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                    formTypeFilter === tab.id
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                setAgeRangeFilter((prev) => (prev === '80plus' ? 'all' : '80plus'))
+              }
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap tabular-nums ${
+                ageRangeFilter === '80plus'
+                  ? 'bg-teal-700 text-white border-teal-700'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+              title="กรองเฉพาะผู้สูงอายุตั้งแต่ 80 ปีขึ้นไป"
+            >
+              อายุ 80 ปีขึ้นไป ({elderly80Count})
+            </button>
           </div>
 
           <span className="text-xs text-slate-500 tabular-nums">
@@ -337,7 +422,8 @@ export function PatientRegistry({
                 selectedFacilityFilter !== 'all' ||
                 formTypeFilter !== 'all' ||
                 selectedStatusFilter !== 'all' ||
-                selectedFiscalYear !== 'all') && (
+                selectedFiscalYear !== 'all' ||
+                ageRangeFilter !== 'all') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -346,20 +432,23 @@ export function PatientRegistry({
                     setFormTypeFilter('all');
                     onStatusFilterChange('all');
                     onFiscalYearChange('all');
+                    setAgeRangeFilter('all');
                   }}
                   className="px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
                 >
                   ล้างตัวกรอง
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => onNewForm('patient')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg"
-              >
-                <FilePlus2 className="w-3.5 h-3.5" />
-                บันทึกผู้ป่วยใหม่
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => onNewForm('patient')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg"
+                >
+                  <FilePlus2 className="w-3.5 h-3.5" />
+                  บันทึกผู้ป่วยใหม่
+                </button>
+              )}
             </div>
           </div>
         ) : (
@@ -376,7 +465,7 @@ export function PatientRegistry({
               </thead>
               <tbody className="divide-y divide-slate-200 text-sm">
                 {filteredRecords.map((r) => {
-                  const canDelete = isAdmin || r.createdByUid === currentUid;
+                  const canDelete = canEdit && (isAdmin || r.createdByUid === currentUid);
                   const completeness = getRecordCompleteness(r);
                   return (
                     <tr key={r.id} className="hover:bg-slate-50/70 transition-colors">
@@ -470,6 +559,15 @@ export function PatientRegistry({
                             </button>
                             <button
                               type="button"
+                              onClick={() => onPrintSummaryCard(r)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-teal-800 bg-white border border-teal-200 hover:bg-teal-50 rounded-md transition-colors whitespace-nowrap"
+                              title="พิมพ์ใบสรุปคำสั่งการดูแลล่วงหน้าฉบับย่อ (ติดหัวเตียงผู้ป่วยที่บ้าน)"
+                            >
+                              <BedDouble className="w-3.5 h-3.5" />
+                              บัตรหัวเตียง
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => onPrint(r)}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 rounded-md transition-colors whitespace-nowrap"
                               title="พิมพ์ A4 / บันทึก PDF"
@@ -477,15 +575,17 @@ export function PatientRegistry({
                               <Printer className="w-3.5 h-3.5" />
                               พิมพ์ A4
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => onEdit(r)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-slate-100 rounded-md transition-colors whitespace-nowrap"
-                              title="แก้ไขข้อมูล"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                              แก้ไข
-                            </button>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => onEdit(r)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-slate-100 rounded-md transition-colors whitespace-nowrap"
+                                title="แก้ไขข้อมูล"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                แก้ไข
+                              </button>
+                            )}
                             {canDelete && (
                               <button
                                 type="button"

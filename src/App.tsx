@@ -65,6 +65,7 @@ import {
 import { AcpFormEditor } from './components/AcpFormEditor';
 import { AcpPrintView } from './components/AcpPrintView';
 import { PendingApprovalScreen, SignInScreen } from './components/AuthGate';
+import { BedsideSummaryCardPrintView } from './components/BedsideSummaryCardPrintView';
 import { DashboardOverview } from './components/DashboardOverview';
 import { DataManagement } from './components/DataManagement';
 import { ExecutiveReportPrintView } from './components/ExecutiveReportPrintView';
@@ -110,6 +111,7 @@ export default function App() {
   const [newFormType, setNewFormType] = useState<FormType>('patient');
   const [detailRecord, setDetailRecord] = useState<AcpRecord | null>(null);
   const [printingRecord, setPrintingRecord] = useState<AcpRecord | null>(null);
+  const [printingSummaryCard, setPrintingSummaryCard] = useState<AcpRecord | null>(null);
   const [printingExecutiveReport, setPrintingExecutiveReport] = useState(false);
   const [printingGuide, setPrintingGuide] = useState(false);
   const [uiPrefs, setUiPrefs] = useState<UiPreferences>(() => loadUiPrefs());
@@ -135,6 +137,9 @@ export default function App() {
     (staffProfile?.role === 'admin' && staffProfile?.status === 'approved');
   const isApproved =
     isBootstrapAdmin || staffProfile?.status === 'approved';
+  const isEditor =
+    isAdmin ||
+    (staffProfile?.status === 'approved' && staffProfile?.role === 'staff');
 
   const facilities = useMemo(() => {
     const merged = new Map<string, Facility>();
@@ -233,7 +238,7 @@ export default function App() {
       if (isAdmin) {
         const staffQ = query(
           collection(db, 'staff_profiles'),
-          where('role', 'in', ['admin', 'staff']),
+          where('role', 'in', ['admin', 'staff', 'viewer']),
           limit(100)
         );
         try {
@@ -321,19 +326,50 @@ export default function App() {
 
   const handleAdminUpdateStaff = async (
     uid: string,
-    updates: { role: StaffRole; status: StaffStatus }
+    updates: {
+      displayName?: string;
+      facilityId?: string;
+      facilityName?: string;
+      profession?: string;
+      role: StaffRole;
+      status: StaffStatus;
+    }
   ) => {
     const path = `staff_profiles/${uid}`;
+    const payload: Record<string, unknown> = {
+      role: updates.role,
+      status: updates.status,
+      updatedAt: serverTimestamp(),
+    };
+    if (updates.displayName !== undefined) {
+      payload.displayName = truncateStr(updates.displayName, 150);
+    }
+    if (updates.facilityId !== undefined) {
+      payload.facilityId = sanitizeFacilityId(updates.facilityId);
+    }
+    if (updates.facilityName !== undefined) {
+      payload.facilityName = truncateStr(updates.facilityName, 150);
+    }
+    if (updates.profession !== undefined) {
+      payload.profession = truncateStr(updates.profession, 100);
+    }
     try {
-      await updateDoc(doc(db, 'staff_profiles', uid), {
-        role: updates.role,
-        status: updates.status,
-        updatedAt: serverTimestamp(),
-      });
+      await updateDoc(doc(db, 'staff_profiles', uid), payload);
       await fetchNetworkData();
-      showToast('อัปเดตสิทธิ์บุคลากรเรียบร้อยแล้ว');
+      showToast('อัปเดตข้อมูลและสิทธิ์บุคลากรเรียบร้อยแล้ว');
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  };
+
+  const handleAdminDeleteStaff = async (uid: string, displayName: string) => {
+    const path = `staff_profiles/${uid}`;
+    try {
+      await deleteDoc(doc(db, 'staff_profiles', uid));
+      setAllStaff((prev) => prev.filter((s) => s.uid !== uid));
+      showToast(`ลบบัญชีบุคลากร "${displayName}" ออกจากระบบแล้ว`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, path);
     }
   };
 
@@ -665,6 +701,8 @@ export default function App() {
         phone: rec.phone || '',
         secondaryContactPhone: rec.secondaryContactPhone || '',
         diagnosis: rec.diagnosis || '',
+        underlyingConditions: rec.underlyingConditions || '',
+        drugAllergies: rec.drugAllergies || '',
         attendingPhysician: rec.attendingPhysician || '',
         healthCoverage: rec.healthCoverage || '',
         vitalSigns: {
@@ -837,6 +875,8 @@ export default function App() {
           address: '45 หมู่ 3 ต.ดอนพุด อ.ดอนพุด จ.สระบุรี',
           phone: '081-456-7890',
           diagnosis: 'End-stage COPD with cor pulmonale',
+          underlyingConditions: 'ความดันโลหิตสูง (HT), เบาหวานชนิดที่ 2 (DM)',
+          drugAllergies: 'ไม่แพ้ยา (NKDA)',
           attendingPhysician: 'นพ.กิตติศักดิ์ แพทย์ดอนพุด',
           healthCoverage: 'บัตรทอง (UC)',
           vitalSigns: {
@@ -899,6 +939,8 @@ export default function App() {
           address: '112 หมู่ 2 ต.ไผ่หลิ่ว อ.ดอนพุด จ.สระบุรี',
           phone: '086-777-8899',
           diagnosis: 'Advanced Dementia / Post-stroke bedridden',
+          underlyingConditions: 'ความดันโลหิตสูง (HT), ไขมันในเลือดสูง (DLP), CKD stage 3',
+          drugAllergies: 'Penicillin (ผื่นลมพิษ)',
           attendingPhysician: 'พญ.ศิริพร เมตตาจิต',
           healthCoverage: 'ผู้สูงอายุ / ผู้พิการ (ท.74)',
           vitalSigns: {
@@ -961,6 +1003,8 @@ export default function App() {
           address: '28 หมู่ 4 ต.ดงตะงาว อ.ดอนพุด จ.สระบุรี',
           phone: '084-321-5566',
           diagnosis: 'CA Colon Stage IV',
+          underlyingConditions: 'เบาหวานชนิดที่ 2 (DM), โรคกระเพาะอาหารเรื้อรัง',
+          drugAllergies: 'ไม่แพ้ยา (NKDA)',
           attendingPhysician: 'นพ.กิตติศักดิ์ แพทย์ดอนพุด',
           healthCoverage: 'บัตรทอง (UC)',
           vitalSigns: {
@@ -1101,9 +1145,9 @@ export default function App() {
   }> = [
     { id: 'dashboard', label: 'ภาพรวมเครือข่าย', icon: LayoutDashboard },
     { id: 'registry', label: 'ทะเบียนผู้ป่วย ACP', icon: ClipboardList },
-    { id: 'form', label: 'บันทึกแบบฟอร์มใหม่', icon: FilePlus2 },
+    ...(isEditor ? [{ id: 'form' as ActiveView, label: 'บันทึกแบบฟอร์มใหม่', icon: FilePlus2 }] : []),
     { id: 'facilities', label: 'หน่วยบริการ / รพ.สต.', icon: Building2 },
-    { id: 'data', label: 'สำรอง/จัดการข้อมูล', icon: Database },
+    ...(isEditor ? [{ id: 'data' as ActiveView, label: 'สำรอง/จัดการข้อมูล', icon: Database }] : []),
     {
       id: 'staff',
       label: isAdmin ? 'บุคลากรและสิทธิ์' : 'ข้อมูลผู้ใช้งาน',
@@ -1319,7 +1363,7 @@ export default function App() {
             >
               <RefreshCw className={`w-4 h-4 ${dataLoading ? 'animate-spin' : ''}`} />
             </button>
-            {activeView !== 'form' && (
+            {isEditor && activeView !== 'form' && (
               <button
                 type="button"
                 onClick={() => openNewForm('patient')}
@@ -1379,15 +1423,17 @@ export default function App() {
               onViewDetail={(rec) => setDetailRecord(rec)}
               onEdit={openEditRecord}
               onPrint={(rec) => setPrintingRecord(rec)}
+              onPrintSummaryCard={(rec) => setPrintingSummaryCard(rec)}
               onDelete={handleDeleteRecord}
               currentUid={user.uid}
               isAdmin={isAdmin}
+              canEdit={isEditor}
               exporterName={staffProfile?.displayName || user.displayName || 'เจ้าหน้าที่'}
               onNotify={showToast}
             />
           )}
 
-          {activeView === 'form' && (
+          {activeView === 'form' && isEditor && (
             <AcpFormEditor
               initialRecord={editingRecord}
               initialFormType={newFormType}
@@ -1410,6 +1456,7 @@ export default function App() {
               facilities={facilities}
               records={records}
               isAdmin={isAdmin}
+              canEdit={isEditor}
               onAddFacility={async (input) => {
                 await handleAddFacility(input);
               }}
@@ -1443,6 +1490,7 @@ export default function App() {
               isAdmin={isAdmin}
               onUpdateOwnProfile={handleUpdateOwnProfile}
               onAdminUpdateStaff={handleAdminUpdateStaff}
+              onAdminDeleteStaff={handleAdminDeleteStaff}
             />
           )}
 
@@ -1457,6 +1505,7 @@ export default function App() {
         <PatientDetailModal
           record={detailRecord}
           fetchAuditLogs={fetchAuditLogs}
+          canEdit={isEditor}
           onClose={() => setDetailRecord(null)}
           onEdit={(rec) => {
             setDetailRecord(null);
@@ -1466,6 +1515,10 @@ export default function App() {
             setDetailRecord(null);
             setPrintingRecord(rec);
           }}
+          onPrintSummaryCard={(rec) => {
+            setDetailRecord(null);
+            setPrintingSummaryCard(rec);
+          }}
         />
       )}
 
@@ -1473,8 +1526,30 @@ export default function App() {
       {printingRecord && (
         <AcpPrintView
           record={printingRecord}
+          canEdit={isEditor}
           onClose={() => setPrintingRecord(null)}
           onEdit={openEditRecord}
+          onOpenSummaryCard={(rec) => {
+            setPrintingRecord(null);
+            setPrintingSummaryCard(rec);
+          }}
+        />
+      )}
+
+      {/* Printable Bedside ACP Summary Card Modal */}
+      {printingSummaryCard && (
+        <BedsideSummaryCardPrintView
+          record={printingSummaryCard}
+          canEdit={isEditor}
+          onClose={() => setPrintingSummaryCard(null)}
+          onEdit={(rec) => {
+            setPrintingSummaryCard(null);
+            openEditRecord(rec);
+          }}
+          onOpenFullA4={(rec) => {
+            setPrintingSummaryCard(null);
+            setPrintingRecord(rec);
+          }}
         />
       )}
 

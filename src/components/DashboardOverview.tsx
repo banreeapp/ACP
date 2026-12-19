@@ -257,7 +257,12 @@ export function DashboardOverview({
     value: number;
     color: string;
   }> = [
-    { status: 'active' as const, name: 'แผนปัจจุบัน', value: activeStatusCount, color: '#0f766e' },
+    {
+      status: 'active' as const,
+      name: 'แผนปัจจุบัน',
+      value: activeStatusCount,
+      color: 'var(--color-teal-700, #0f766e)',
+    },
     { status: 'revised' as const, name: 'ทบทวนแล้ว', value: revisedStatusCount, color: '#d97706' },
     { status: 'archived' as const, name: 'เก็บถาวร', value: archivedStatusCount, color: '#64748b' },
   ].filter((d) => d.value > 0);
@@ -556,7 +561,7 @@ export function DashboardOverview({
                 className="w-full py-2 flex items-center justify-between gap-3 hover:bg-slate-50 px-2 -mx-2 rounded-lg transition-colors text-left"
               >
                 <span className="inline-flex items-center gap-2 text-slate-700 font-medium">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-[#0f766e] shrink-0" />
+                  <span className="w-2.5 h-2.5 rounded-sm bg-teal-700 shrink-0" />
                   แผนปัจจุบัน (Active)
                 </span>
                 <span className="font-mono-tabular text-slate-900 font-semibold">

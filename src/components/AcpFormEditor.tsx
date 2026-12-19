@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   CheckSquare,
   Plus,
@@ -23,6 +24,7 @@ import type {
   PreferenceChoice,
   RecordStatus,
 } from '../types/acp';
+import { AcpAiSummaryPanel } from './AcpAiSummaryPanel';
 import { SignaturePad } from './SignaturePad';
 
 type AcpDraft = Omit<AcpRecordData, 'createdByUid' | 'createdByName' | 'createdAt' | 'updatedAt'>;
@@ -63,6 +65,8 @@ export function AcpFormEditor({
         phone: initialRecord.phone,
         secondaryContactPhone: initialRecord.secondaryContactPhone ?? '',
         diagnosis: initialRecord.diagnosis,
+        underlyingConditions: initialRecord.underlyingConditions ?? '',
+        drugAllergies: initialRecord.drugAllergies ?? '',
         attendingPhysician: initialRecord.attendingPhysician,
         healthCoverage: initialRecord.healthCoverage,
         vitalSigns: {
@@ -509,6 +513,71 @@ export function AcpFormEditor({
                 </button>
               </div>
             )}
+          </div>
+
+          <div className="md:col-span-6">
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              โรคประจำตัวเพิ่มเติม (Comorbidities)
+            </label>
+            <textarea
+              rows={2}
+              maxLength={500}
+              value={form.underlyingConditions ?? ''}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, underlyingConditions: e.target.value }))
+              }
+              placeholder="เช่น เบาหวาน (DM), ความดันโลหิตสูง (HT), โรคไตเรื้อรัง (CKD)"
+              className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+            />
+          </div>
+
+          <div className="md:col-span-6">
+            {(() => {
+              const allergyText = (form.drugAllergies ?? '').trim();
+              const hasRealAllergy =
+                allergyText.length > 0 &&
+                !/^(nkda|none|no\b|ไม่แพ้|ไม่มี|-+$|ปฏิเสธการแพ้)/i.test(allergyText);
+              return (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                    <label className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-700">
+                      {hasRealAllergy && (
+                        <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                      )}
+                      <span>ประวัติการแพ้ยา (Drug Allergies)</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((p) => ({ ...p, drugAllergies: 'ไม่แพ้ยา (NKDA)' }))
+                      }
+                      className="text-xs font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
+                    >
+                      ไม่แพ้ยา (NKDA)
+                    </button>
+                  </div>
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    value={form.drugAllergies ?? ''}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, drugAllergies: e.target.value }))
+                    }
+                    placeholder="ระบุชื่อยาและอาการแพ้ หรือกดปุ่มไม่แพ้ยา (NKDA)"
+                    className={`w-full px-3.5 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 ${
+                      hasRealAllergy
+                        ? 'border-rose-300 bg-rose-50/40 text-rose-950 focus:ring-rose-500'
+                        : 'border-slate-300 focus:ring-teal-600'
+                    }`}
+                  />
+                  {hasRealAllergy && (
+                    <p className="mt-1 text-xs font-medium text-rose-700">
+                      มีประวัติแพ้ยา โปรดตรวจสอบก่อนสั่งใช้ยาประคับประคอง
+                    </p>
+                  )}
+                </>
+              );
+            })()}
           </div>
         </div>
 
@@ -1062,6 +1131,12 @@ export function AcpFormEditor({
           />
         </div>
       </section>
+
+      {/* AI Clinical & End-of-Life Summary Assistant */}
+      <AcpAiSummaryPanel
+        form={form}
+        onApplyNotes={(nextNotes) => setForm((p) => ({ ...p, notes: nextNotes }))}
+      />
 
       {/* Section 5: Digital Signatures & Clinician */}
       <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">

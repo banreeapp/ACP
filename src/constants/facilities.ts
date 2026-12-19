@@ -166,6 +166,8 @@ export function createEmptyAcpForm(
     phone: '',
     secondaryContactPhone: '',
     diagnosis: '',
+    underlyingConditions: '',
+    drugAllergies: '',
     vitalSigns: {
       bloodPressure: '',
       heartRate: '',

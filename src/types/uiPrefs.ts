@@ -1,4 +1,4 @@
-export type UiAccentTheme = 'teal' | 'blue' | 'olive' | 'indigo';
+export type UiAccentTheme = 'teal' | 'moph' | 'blue' | 'olive' | 'indigo';
 export type UiSurfaceMode = 'crisp' | 'warm' | 'contrast';
 export type UiFontScale = 'normal' | 'large' | 'xlarge';
 export type UiDensity = 'comfortable' | 'compact';
@@ -31,7 +31,10 @@ export function loadUiPrefs(): UiPreferences {
     const parsed = JSON.parse(raw) as Partial<UiPreferences>;
     return {
       accent:
-        parsed.accent === 'blue' || parsed.accent === 'olive' || parsed.accent === 'indigo'
+        parsed.accent === 'moph' ||
+        parsed.accent === 'blue' ||
+        parsed.accent === 'olive' ||
+        parsed.accent === 'indigo'
           ? parsed.accent
           : 'teal',
       surface:

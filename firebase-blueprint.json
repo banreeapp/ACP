@@ -68,6 +68,16 @@
           "maxLength": 400,
           "description": "Disease or medical condition (โรคหรือภาวะเจ็บป่วย)"
         },
+        "underlyingConditions": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Additional underlying diseases or comorbidities (โรคประจำตัวเพิ่มเติม)"
+        },
+        "drugAllergies": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Drug allergy history (ประวัติการแพ้ยา)"
+        },
         "vitalSigns": {
           "type": "object",
           "description": "Vital signs snapshot (bloodPressure, heartRate, oxygenSaturation)"
@@ -296,8 +306,8 @@
         },
         "role": {
           "type": "string",
-          "enum": ["admin", "staff"],
-          "description": "Access role"
+          "enum": ["admin", "staff", "viewer"],
+          "description": "Access role: admin (ผู้ดูแลระบบ), staff (เจ้าหน้าที่ผู้บันทึก), viewer (ผู้ตรวจสอบ/ดูรายงาน)"
         },
         "status": {
           "type": "string",

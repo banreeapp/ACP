@@ -18,9 +18,18 @@ interface UiPreferencesModalProps {
 const ACCENT_OPTIONS: Array<{
   id: UiAccentTheme;
   label: string;
+  desc?: string;
   swatchClass: string;
+  featured?: boolean;
 }> = [
-  { id: 'teal', label: 'เขียวสาธารณสุข (มาตรฐาน)', swatchClass: 'bg-[#0f766e]' },
+  {
+    id: 'moph',
+    label: 'เขียวสาธารณสุขไทย (สธ.)',
+    desc: 'อัตลักษณ์กระทรวงสาธารณสุข · #046938',
+    swatchClass: 'bg-[#046938]',
+    featured: true,
+  },
+  { id: 'teal', label: 'เขียวอมฟ้า (มาตรฐาน)', swatchClass: 'bg-[#0f766e]' },
   { id: 'blue', label: 'น้ำเงินโรงพยาบาล', swatchClass: 'bg-[#1d4ed8]' },
   { id: 'olive', label: 'เขียวใบไม้', swatchClass: 'bg-[#4d7c0f]' },
   { id: 'indigo', label: 'ม่วงคราม', swatchClass: 'bg-[#4338ca]' },
@@ -109,14 +118,31 @@ export function UiPreferencesModal({
                     key={opt.id}
                     type="button"
                     onClick={() => update('accent', opt.id)}
-                    className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg border text-left text-xs font-medium transition-colors ${
+                    className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg border text-left transition-colors ${
+                      opt.featured ? 'sm:col-span-2' : ''
+                    } ${
                       selected
                         ? 'border-teal-700 bg-teal-50 text-teal-900'
                         : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                     }`}
                   >
-                    <span className={`w-4 h-4 rounded-sm shrink-0 ${opt.swatchClass}`} />
-                    <span className="truncate">{opt.label}</span>
+                    {opt.featured ? (
+                      <span className="inline-flex items-center gap-0.5 shrink-0">
+                        <span className="w-4 h-4 rounded-sm bg-[#046938]" />
+                        <span className="w-2 h-4 rounded-sm bg-[#057d44]" />
+                        <span className="w-2 h-4 rounded-sm bg-[#d1ede0] border border-[#a4dbc1]" />
+                      </span>
+                    ) : (
+                      <span className={`w-4 h-4 rounded-sm shrink-0 ${opt.swatchClass}`} />
+                    )}
+                    <span className="min-w-0 flex-1 flex flex-wrap items-baseline justify-between gap-x-2">
+                      <span className="text-xs font-medium truncate">{opt.label}</span>
+                      {opt.desc && (
+                        <span className="text-[11px] text-slate-500 font-mono-tabular whitespace-nowrap">
+                          {opt.desc}
+                        </span>
+                      )}
+                    </span>
                   </button>
                 );
               })}

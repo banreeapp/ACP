@@ -5,9 +5,16 @@ export type RecordStatus = 'active' | 'revised' | 'archived';
 export type PreferenceChoice = 'decline' | 'accept' | 'undecided';
 export type PreferredPlace = 'home' | 'hospital' | 'other' | '';
 export type FacilityType = 'hospital' | 'pcu' | 'other';
-export type StaffRole = 'admin' | 'staff';
+export type StaffRole = 'admin' | 'staff' | 'viewer';
 export type StaffStatus = 'approved' | 'pending' | 'revoked';
 export type AuditAction = 'create' | 'update' | 'status_change' | 'restore';
+
+export interface AcpAiSummaryResult {
+  clinicalSummary: string;
+  eolPreferencesSummary: string;
+  notesDraft: string;
+  followUpChecklist: string[];
+}
 
 export interface DiscussionParticipants {
   patient: boolean;
@@ -58,6 +65,8 @@ export interface AcpRecordData {
   phone: string;
   secondaryContactPhone?: string;
   diagnosis: string;
+  underlyingConditions?: string;
+  drugAllergies?: string;
   vitalSigns?: VitalSigns;
   attendingPhysician: string;
   healthCoverage: string;
@@ -141,6 +150,8 @@ export const MAX_LENGTHS = {
   address: 400,
   phone: 40,
   diagnosis: 400,
+  underlyingConditions: 500,
+  drugAllergies: 500,
   coverage: 100,
   date: 20,
   otherText: 200,
